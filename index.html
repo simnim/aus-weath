@@ -11,7 +11,7 @@
   --plane:#f9f9f9; --surface:#ffffff; --ink:#191919; --ink2:#666666;
   --grid:#e7e7e7; --axis:#c2c2c2; --ring:rgba(11,11,11,.10);
   --temp:#f47230; --rain:#257de0; --wind:#00b894; --hum:#6a4ce2; --aqi:#ee7fac;
-  --warm:#dc3c3d; --cool:#257de0; --mid:#c2c2c2; --alert:#fbb315;
+  --warm:#dc3c3d; --cool:#257de0; --mid:#c2c2c2; --alert:#fbb315; --glow:#f3c64e;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -26,9 +26,10 @@
 html { font:16px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif; }
 body { background:var(--plane); color:var(--ink); height:100vh; min-height:900px; min-width:1280px;
   padding:10px 14px 8px; display:grid; gap:8px 12px;
-  grid-template:"top enso" 104px "grid enso" minmax(0,1fr) "foot foot" auto / minmax(0,1fr) 496px; }
+  grid-template:"top enso" 104px "sky enso" auto "grid enso" minmax(0,1fr) "foot foot" auto / minmax(0,1fr) 496px; }
 a { color:inherit; }
 .muted { color:var(--ink2); }
+.nb { white-space:nowrap; }
 .card { background:var(--surface); border-radius:8px; box-shadow:0 0 0 1px var(--ring); }
 
 #top { grid-area:top; display:grid; grid-template-columns:330px repeat(5,minmax(0,1fr)); gap:8px; }
@@ -41,6 +42,13 @@ h1 { font-size:26px; line-height:1.15; }
 .tile .val small { font-size:18px; font-weight:500; color:var(--ink2); }
 .tile .sub { color:var(--ink2); overflow:hidden; text-overflow:ellipsis; }
 .sw { display:inline-block; width:12px; height:12px; border-radius:3px; margin-right:6px; }
+
+#sky { grid-area:sky; display:flex; gap:24px; justify-content:space-between; padding:3px 12px; }
+#sky-sun { flex:1 1 0; max-width:800px; min-width:0; }
+#sky-moon { flex:none; display:flex; align-items:center; gap:10px; }
+#sky-moon svg { width:40px; height:40px; flex:none; }
+#sky-bar { position:relative; height:10px; margin:6px 0 4px; border-radius:3px; }
+#sky-bar i { position:absolute; top:-3px; width:4px; height:16px; margin-left:-2px; border-radius:2px; background:var(--ink); box-shadow:0 0 0 1px var(--surface); }
 
 #grid { grid-area:grid; display:grid; gap:6px 8px;
   grid-template:auto repeat(5,minmax(0,1fr)) / 116px repeat(4,minmax(0,1fr)); }
@@ -84,7 +92,7 @@ dialog button { font:inherit; padding:4px 14px; float:right; }
 
 /* Below 1080p-class widths: stack the panels and let the page scroll. */
 @media (max-width:1700px) {
-  body { height:auto; min-height:0; min-width:0; grid-template:"top" auto "grid" auto "enso" auto "foot" auto / minmax(0,1fr); }
+  body { height:auto; min-height:0; min-width:0; grid-template:"top" auto "sky" auto "grid" auto "enso" auto "foot" auto / minmax(0,1fr); }
   #top { grid-template-columns:repeat(5,minmax(0,1fr)); }
   #place { grid-column:1/-1; }
   #grid { grid-template-rows:auto repeat(5,175px); }
@@ -93,6 +101,8 @@ dialog button { font:inherit; padding:4px 14px; float:right; }
   #enso-winters { flex:none; height:190px; }
 }
 @media (max-width:1100px) {
+  #sky { flex-direction:column; gap:8px; padding:8px 12px; }
+  #sky-sun { flex:none; max-width:none; }
   #top { grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); }
   #grid { grid-template:none / repeat(auto-fit,minmax(min(100%,300px),1fr)); grid-auto-rows:auto; }
   #grid > h2, #grid > div:first-child { display:none; }
@@ -112,6 +122,7 @@ dialog button { font:inherit; padding:4px 14px; float:right; }
     <div id="alerts" class="muted">Checking alerts…</div>
   </div>
 </header>
+<section id="sky" class="card" aria-label="Sun and moon"><div id="sky-sun"></div><div id="sky-moon"></div></section>
 <main id="grid"></main>
 <aside id="enso" class="card">
   <h2>El Niño / La Niña status</h2>
@@ -154,7 +165,8 @@ const median = a => { const s = vals(a).sort((x, y) => x - y), n = s.length; ret
 const f = (v, d = 0, unit = "") => ok(v) ? (Math.abs(v) < .5 * 10 ** -d ? 0 : v).toFixed(d) + unit : "–";
 const signed = (v, d = 1) => ok(v) ? (v > 0 ? "+" : "") + f(v, d) : "–";
 // Calendar dates are Austin dates held as YYYY-MM-DD strings; arithmetic is done in UTC.
-const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+const dateOf = t => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(t);
+const today = () => dateOf(Date.now());
 const addDays = (d, n) => new Date(Date.parse(d + "T00:00Z") + n * DAY).toISOString().slice(0, 10);
 const addMonths = (ym, n) => { const t = +ym.slice(0, 4) * 12 + +ym.slice(5, 7) - 1 + n; return `${Math.floor(t / 12)}-${String(t % 12 + 1).padStart(2, "0")}`; };
 const dShort = d => `${MON[+d.slice(5, 7) - 1]} ${+d.slice(8, 10)}`;
@@ -209,6 +221,57 @@ function parseNino(text) {
 const phaseOf = v => v >= .5 ? "nino" : v <= -.5 ? "nina" : "neutral";
 function strengthOf(v) { const a = Math.abs(v); return a < .5 ? "" : a < 1 ? "weak" : a < 1.5 ? "moderate" : a < 2 ? "strong" : "very strong"; }
 
+/* ---------- sun and moon (pure, calculated here, so no request is needed) ---------- */
+const sind = x => Math.sin(x * Math.PI / 180), cosd = x => Math.cos(x * Math.PI / 180), asind = x => Math.asin(x) * 180 / Math.PI;
+const j2000 = t => t / DAY - 10957.5; // days since 2000-01-01 12:00 UTC
+const SUNRISE = -.833, CIVIL = -6; // sun altitude in degrees; sunrise allows for refraction and the sun's radius
+/** Timestamp of midnight in Austin, which is 5 or 6 hours behind UTC. */
+function dayStart(date) {
+  const t = Date.parse(date + "T05:00Z");
+  return new Date(t).toLocaleString("en-US", { timeZone: TZ, hour: "2-digit", hourCycle: "h23" }) === "00" ? t : t + HOUR;
+}
+/** [morning, evening] timestamps when the sun crosses `altitude` on an Austin date. */
+function sunTimes(date, altitude) {
+  const n = j2000(Date.parse(date + "T12:00Z")) - LON / 360, M = 357.5291 + .98560028 * n;
+  const L = M + 282.9372 + 1.9148 * sind(M) + .02 * sind(2 * M), dec = asind(sind(L) * sind(23.44));
+  const noon = n + .0053 * sind(M) - .0069 * sind(2 * L);
+  const half = (90 - asind((sind(altitude) - sind(LAT) * sind(dec)) / (cosd(LAT) * cosd(dec)))) / 360;
+  return [noon - half, noon + half].map(d => (d + 10957.5) * DAY);
+}
+/** Main lunar terms (Meeus). angle: 0 new, 90 first quarter, 180 full. alt: degrees above the moonrise/moonset horizon. */
+function moonAt(t) {
+  const n = j2000(t), T = n / 36525, D = 297.8502 + 445267.1114 * T, M = 357.5291 + 35999.0503 * T, P = 134.9634 + 477198.8675 * T, F = 93.2721 + 483202.0175 * T;
+  const dLon = 6.2888 * sind(P) + 1.274 * sind(2 * D - P) + .6583 * sind(2 * D) + .2136 * sind(2 * P) - .1851 * sind(M) - .1143 * sind(2 * F) + .0588 * sind(2 * D - 2 * P)
+    + .0572 * sind(2 * D - M - P) + .0533 * sind(2 * D + P) + .0458 * sind(2 * D - M) - .0409 * sind(M - P) - .0347 * sind(D) - .0304 * sind(M + P);
+  const lon = 218.3165 + 481267.8813 * T + dLon;
+  const lat = 5.1281 * sind(F) + .2806 * sind(P + F) + .2777 * sind(P - F) + .1732 * sind(2 * D - F) + .0554 * sind(2 * D - P + F) + .0463 * sind(2 * D - P - F) + .0326 * sind(2 * D + F);
+  const angle = ((D + dLon - 1.9146 * sind(M) - .02 * sind(2 * M)) % 360 + 360) % 360;
+  const parallax = .9508 + .0518 * cosd(P) + .0095 * cosd(2 * D - P) + .0078 * cosd(2 * D) + .0028 * cosd(2 * P), tilt = 23.4393 - .013 * T;
+  const dec = asind(sind(lat) * cosd(tilt) + cosd(lat) * sind(tilt) * sind(lon));
+  const ra = Math.atan2(sind(lon) * cosd(tilt) - sind(lat) / cosd(lat) * sind(tilt), cosd(lon)) * 180 / Math.PI;
+  const hourAngle = 280.46062 + 360.98564737 * n + LON - ra;
+  return { angle, lit: (1 - cosd(angle)) / 2, alt: asind(sind(LAT) * sind(dec) + cosd(LAT) * cosd(dec) * cosd(hourAngle)) - (.7275 * parallax - .5667) };
+}
+/** Moonrise and moonset on an Austin date, in time order. Either can be missing. */
+function moonEvents(date) {
+  const out = [], end = dayStart(addDays(date, 1)), step = HOUR / 6;
+  for (let t = dayStart(date), a = moonAt(t).alt; t < end; t += step) { const b = moonAt(t + step).alt;
+    if (a < 0 !== b < 0) out.push({ up: b > a, t: t + step * a / (a - b) });
+    a = b; }
+  return out;
+}
+/** First time after t when the moon reaches `angle`. */
+function nextPhase(t, angle) {
+  const off = x => (moonAt(x).angle - angle + 540) % 360 - 180;
+  for (let a = off(t); ; t += HOUR) { const b = off(t + HOUR); if (a < 0 && b >= 0 && b - a < 90) return t + HOUR * a / (a - b); a = b; }
+}
+/** Name for an Austin date. Full, new and quarters are single moments, so they name only the date they fall on. */
+function phaseName(date, t) {
+  const start = dayStart(date), end = dayStart(addDays(date, 1)), i = [0, 90, 180, 270].findIndex(a => nextPhase(start, a) < end);
+  if (i >= 0) return ["New moon", "First quarter", "Full moon", "Last quarter"][i];
+  return ["Waxing crescent", "Waxing gibbous", "Waning gibbous", "Waning crescent"][Math.floor(moonAt(t).angle / 90)];
+}
+
 /* ---------- sources: url, lifetime and reducer (only plotted values are cached) ---------- */
 const OM = `latitude=${LAT}&longitude=${LON}&timezone=${encodeURIComponent(TZ)}`;
 const yearStart = () => addMonths(today().slice(0, 7), -12) + "-01";
@@ -222,7 +285,7 @@ const SRC = {
     url: () => `https://api.open-meteo.com/v1/forecast?${OM}&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&forecast_days=7`
       + "&current=temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,wind_speed_10m,wind_gusts_10m,wind_direction_10m,weather_code"
       + "&hourly=temperature_2m,relative_humidity_2m,precipitation,precipitation_probability,wind_speed_10m,wind_gusts_10m"
-      + "&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,relative_humidity_2m_mean,sunrise,sunset",
+      + "&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,relative_humidity_2m_mean",
     reduce: j => ({ now: j.current, daily: j.daily,
       hourly: Object.fromEntries(Object.entries(j.hourly).map(([k, v]) => [k, v.filter((_, i) => j.hourly.time[i].startsWith(j.daily.time[0]))])) }) },
   air: { label: "Air", ttl: HOUR,
@@ -446,11 +509,29 @@ function renderGrid() {
   yearly("aqi", "airHistory", "d", "v", "Average daily peak AQI", "", aqiTicks, v => `Worst month: ${peakMonth(v)}, average ${f(max(v))}`, v => bar("aqi", v));
 }
 
+function renderSky(d) {
+  const now = Date.now(), [dawn, dusk] = sunTimes(d, CIVIL), [rise, set] = sunTimes(d, SUNRISE), start = dayStart(d), len = dayStart(addDays(d, 1)) - start;
+  const pct = t => `${((t - start) / len * 100).toFixed(2)}%`, mins = Math.round((set - rise) / 60e3), at = t => clock(t + 30e3), item = (n, v) => `<span class="nb"><span class="muted">${n}</span> ${v}</span>`;
+  const night = "var(--axis)", day = "var(--glow)", twilight = `color-mix(in srgb, ${day} 45%, ${night})`;
+  const bands = [[night, start, dawn], [twilight, dawn, rise], [day, rise, set], [twilight, set, dusk], [night, dusk, start + len]];
+  $("sky-sun").title = "First and last light are civil twilight: the sun is 6° below the horizon.\nBar: midnight to midnight, showing night, twilight and day. The marker is now.";
+  $("sky-sun").innerHTML = `<div>${[item("First light", at(dawn)), item("Sunrise", at(rise)), item("Sunset", at(set)), item("Last light", at(dusk)), item("Daylight", `${Math.floor(mins / 60)}h ${mins % 60}m`)].join(" · ")}</div>`
+    + `<div id="sky-bar" style="background:linear-gradient(90deg,${bands.map(([c, a, b]) => `${c} ${pct(a)} ${pct(b)}`).join(",")})"><i style="left:${pct(now)}"></i></div>`;
+  const m = moonAt(now), ev = moonEvents(d), c = cosd(m.angle);
+  const times = ev.map(e => item(e.up ? "Rises" : "Sets", at(e.t)));
+  if (!ev.some(e => e.up)) times.push("No moonrise today");
+  if (!ev.some(e => !e.up)) times.push("No moonset today");
+  const next = [["Full", 180], ["New", 0]].map(([n, a]) => [n, nextPhase(now, a)]).sort((a, b) => a[1] - b[1]).map(([n, t]) => item(`Next ${n.toLowerCase()}`, dShort(dateOf(t))));
+  // Lit half, then the curved edge of the shadow. Drawn waxing (lit on the right) and mirrored when waning.
+  $("sky-moon").innerHTML = `<svg viewBox="-20 -20 40 40" aria-hidden="true"><circle r="18" fill="var(--grid)" stroke="var(--ink2)"/><path transform="scale(${m.angle < 180 ? 1 : -1} 1)" fill="var(--glow)" d="M0 -18A18 18 0 0 1 0 18A${(18 * Math.abs(c)).toFixed(2)} 18 0 0 ${c > 0 ? 0 : 1} 0 -18Z"/></svg>`
+    + `<div><div><b>${phaseName(d, now)}</b>, ${f(m.lit * 100, 0, "%")} lit</div><div>${[...times, ...next].join(" · ")}</div></div>`;
+}
+
 function renderTop() {
   const t = today(), m = +t.slice(5, 7), F = S.forecast.data, A = S.air.data;
   const season = m === 12 || m <= 2 ? "Winter" : m <= 5 ? "Spring" : m <= 8 ? "Summer" : "Fall";
-  const sun = F ? ` · sun ${[F.daily.sunrise[0], F.daily.sunset[0]].map(x => { const [h, mi] = x.slice(11).split(":"); return `${h % 12 || 12}:${mi}`; }).join("–")}` : "";
-  $("season").textContent = `${wday(t)} ${dShort(t)} · ${season}${sun}`;
+  $("season").textContent = `${wday(t)} ${dShort(t)} · ${season}`;
+  renderSky(t);
   const stale = isStale("forecast");
   $("updated").innerHTML = S.forecast.t ? `${stale ? '<span class="badge">⚠ stale</span>' : ""}Updated ${clock(S.forecast.t)}${stale ? "" : ", refreshes hourly"}` : S.forecast.fails ? "Forecast unavailable, will retry" : "Loading…";
   if (F) { const n = F.now, d = F.daily;
@@ -466,7 +547,7 @@ function renderTop() {
   a.title = good ? D.map(x => x.headline || x.event).join("\n") : "";
   const groups = new Map();
   for (const k of Object.keys(SRC)) { if (SRC[k].when || !(S[k].t || S[k].fails)) continue;
-    const at = !S[k].t ? "not available" : (Date.now() - S[k].t > 12 * HOUR ? dShort(new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(S[k].t)) + " " : "") + clock(S[k].t);
+    const at = !S[k].t ? "not available" : (Date.now() - S[k].t > 12 * HOUR ? dShort(dateOf(S[k].t)) + " " : "") + clock(S[k].t);
     groups.set(at, [...(groups.get(at) || []), SRC[k].label]); }
   $("fresh").textContent = "Last fetched: " + [...groups].map(([t, l]) => `${l.join(", ")} (${t})`).join(" · ");
 }

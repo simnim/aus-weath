@@ -24,6 +24,7 @@ python3 serve.py --port 0    # pick a free port
 | Last 12 months | The last 12 complete months |
 
 - Dashed lines are 1991–2020 normals (temperature and rain only).
+- The strip under the top tiles shows today's sun and moon. First and last light are civil twilight, when the sun is 6° below the horizon. The bar runs midnight to midnight: gray is night, dull yellow twilight, bright yellow day.
 - Hover over a chart for values. Click it, or press Enter, for a table.
 - With several alerts, the most severe is shown with a count, such as "+2". Hover for the full list.
 - Hover over the Pollution tile for PM2.5 and ozone.
@@ -46,6 +47,7 @@ python3 serve.py --port 0    # pick a free port
 | El Niño status and outlook | NOAA Climate Prediction Center (CPC) bulletins through the NWS API | 24 hours |
 | Rain and temperature odds at 78745 | CPC seasonal outlook through NOAA's map service | 24 hours |
 | Niño 3.4 history | [NCEI ERSSTv5](https://www.ncei.noaa.gov/pub/data/cmb/ersst/v5/index/) | 24 hours |
+| Sunrise, sunset, twilight, moon | Calculated in the page; no request | Every minute |
 
 ### El Niño status
 
@@ -95,6 +97,7 @@ Tests never call live APIs. Every external request gets a recorded response from
 
 - every expected element is visible, uncut and not overlapping at 1920×1080 and 1920×940, with text at least 16px;
 - every chart has plotted data;
+- sun, twilight and moon times are within 2 minutes of US Naval Observatory values, and moon phases within 20 minutes;
 - caching, hourly refresh, retries and failures behave as described above;
 - the layout still holds with severe weather, bad air, several alerts or every source stale;
 - El Niño, La Niña, neutral and unreadable bulletins show the right status.

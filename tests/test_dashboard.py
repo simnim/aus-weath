@@ -1,4 +1,5 @@
 import json
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -10,7 +11,8 @@ CELLS = [f"{m}-{s}" for m in METRICS for s in SPANS]
 ENSO = ["enso-status", "enso-quote", "enso-history", "enso-outlook", "enso-local", "enso-effects", "enso-winters", "enso-caveat"]
 HOURLY = ["air", "alerts", "forecast"]
 DAILY = ["airHistory", "climate", "cpcOutlook", "cpcRain", "cpcSeason", "cpcTemp", "history", "nino", "normals", "station"]
-BLOCKS = ["place", "alerts", "sources", "fresh", *[f"now-{m}" for m in METRICS], *CELLS, *ENSO]
+SKY = ["sky-sun", "sky-moon"]
+BLOCKS = ["place", "alerts", *SKY, "sources", "fresh", *[f"now-{m}" for m in METRICS], *CELLS, *ENSO]
 
 # Every visible text run: its size, and whether it is cut off by the window or a clipping ancestor.
 TEXT_AUDIT = """() => {
@@ -46,7 +48,7 @@ OVERLAPS = """() => {
 
 def assert_separate(page):
     """No two content blocks may overlap."""
-    blocks = [*CELLS, *[f"now-{m}" for m in METRICS], *ENSO, "enso-fx-title", "sources", "fresh"]
+    blocks = [*CELLS, *[f"now-{m}" for m in METRICS], *SKY, *ENSO, "enso-fx-title", "sources", "fresh"]
     boxes = {f"#{b}": page.locator(f"#{b}").bounding_box() for b in blocks}
     boxes.update({f"h3 {i}": h.bounding_box() for i, h in enumerate(page.locator("#enso h3").all())})
     items = list(boxes.items())
@@ -66,7 +68,7 @@ def assert_layout(dash, height):
         b = item.bounding_box()
         assert b["x"] >= 0 and b["y"] >= 0 and b["x"] + b["width"] <= 1920 and b["y"] + b["height"] <= height, block
     assert_separate(page)
-    spills = page.eval_on_selector_all("#place, .tile, .cap", "els => els.filter(e => e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1).map(e => e.innerText)")
+    spills = page.eval_on_selector_all("#place, .tile, .cap, #sky, #sky > div", "els => els.filter(e => e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1).map(e => e.innerText)")
     assert spills == []
     audit = page.evaluate(TEXT_AUDIT)
     assert len(audit) > 200
@@ -112,6 +114,74 @@ def test_current_values(dashboard):
     assert len(sizes) == 5 and min(sizes) >= 28
     for metric, expected in {"temp": "54°", "rain": "0.00 in today", "wind": "5 mph from S", "hum": "45 %", "aqi": "43 PM2.5 17"}.items():
         assert expected in dashboard.text(f"#now-{metric}")
+
+
+def test_sun_and_moon_strip(dashboard):
+    sun = dashboard.open().text("#sky-sun")
+    for part in ["First light 6:56 AM", "Sunrise 7:22 AM", "Sunset 5:34 PM", "Last light 6:01 PM", "Daylight 10h 12m"]:
+        assert part in sun
+    moon = dashboard.text("#sky-moon")
+    assert "Waxing gibbous, 79% lit" in moon
+    assert moon.index("Next full Dec 23") < moon.index("Next new Jan 7")
+    assert moon.index("Sets 2:2") < moon.index("Rises 1:4")
+
+
+# US Naval Observatory times for 30.21, -97.80, in Austin local time.
+@pytest.mark.parametrize("date, dawn, rise, set_, dusk, moon", [
+    ("2026-12-19", "06:56", "07:22", "17:34", "18:01", [("set", "02:29"), ("rise", "13:44")]),
+    ("2026-06-21", "06:03", "06:30", "20:36", "21:04", [("set", "01:04"), ("rise", "13:27")]),
+])
+def test_sun_and_moon_times_match_usno(dashboard, date, dawn, rise, set_, dusk, moon):
+    got = dashboard.open().page.evaluate("""d => {
+      const local = t => new Date(t).toLocaleString('sv-SE', { timeZone: TZ }).slice(0, 16);
+      return { sun: [...sunTimes(d, CIVIL), ...sunTimes(d, SUNRISE)].map(local), moon: moonEvents(d).map(e => [e.up ? 'rise' : 'set', local(e.t)]) };
+    }""", date)
+
+    def close(shown, expected):
+        return abs(datetime.fromisoformat(shown) - datetime.fromisoformat(f"{date} {expected}")) <= timedelta(minutes=2)
+
+    assert all(close(a, b) for a, b in zip(got["sun"], [dawn, dusk, rise, set_], strict=True)), got
+    assert [k for k, _ in got["moon"]] == [k for k, _ in moon]
+    assert all(close(a, b) for (_, a), (_, b) in zip(got["moon"], moon, strict=True)), got
+
+
+def test_moon_phases_match_usno(dashboard):
+    """Phase times are USNO, in UTC."""
+    page = dashboard.open().page
+    for angle, expected in {180: "2026-12-24T01:28Z", 270: "2026-12-30T18:59Z", 0: "2027-01-07T20:24Z", 90: "2027-01-15T20:34Z"}.items():
+        assert page.evaluate("([a, t]) => Math.abs(nextPhase(Date.now(), a) - Date.parse(t)) / 60e3", [angle, expected]) < 20
+    names = page.evaluate("['2026-12-22', '2026-12-23', '2026-12-24', '2026-12-30', '2027-01-02', '2027-01-07', '2027-01-10'].map(d => phaseName(d, dayStart(d) + 12 * HOUR))")
+    assert names == ["Waxing gibbous", "Full moon", "Waning gibbous", "Last quarter", "Waning crescent", "New moon", "Waxing crescent"]
+
+
+@pytest.mark.parametrize("date, text", [("2026-12-29", "No moonrise today"), ("2027-01-14", "No moonset today")])
+def test_days_without_a_moonrise_or_moonset(dashboard, date, text):
+    dashboard.open().page.evaluate("d => renderSky(d)", date)
+    assert text in dashboard.text("#sky-moon")
+    assert_layout(dashboard, 1080)
+
+
+def test_strip_stays_one_line_tall_all_year(dashboard):
+    heights, widths = dashboard.open().page.evaluate("""() => {
+      const real = Date.now, sky = document.getElementById('sky'), h = new Set(), w = [];
+      for (let i = 0, d = today(); i < 366; i++, d = addDays(d, 1)) {
+        Date.now = () => dayStart(d) + 12 * HOUR; renderSky(d); h.add(sky.offsetHeight); w.push(sky.scrollWidth - sky.clientWidth);
+      }
+      Date.now = real; return [[...h], Math.max(...w)];
+    }""")
+    assert len(heights) == 1 and heights[0] <= 52 and widths <= 0
+
+
+def test_daylight_saving_days(dashboard):
+    hours = "d => (dayStart(addDays(d, 1)) - dayStart(d)) / HOUR"
+    page = dashboard.open().page
+    assert [page.evaluate(hours, d) for d in ["2027-03-14", "2026-11-01", "2026-12-19"]] == [23, 25, 24]
+
+
+def test_sun_and_moon_need_no_api(dashboard):
+    dashboard.overrides.update({name: 503 for name in [*HOURLY, *DAILY, "cpcMonth"]})
+    dashboard.open()
+    assert "Sunrise 7:22 AM" in dashboard.text("#sky-sun") and "Waxing gibbous" in dashboard.text("#sky-moon")
 
 
 @pytest.mark.parametrize("cell", CELLS)
