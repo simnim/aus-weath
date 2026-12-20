@@ -173,6 +173,13 @@ const dShort = d => `${MON[+d.slice(5, 7) - 1]} ${+d.slice(8, 10)}`;
 const wday = d => new Date(d + "T12:00Z").toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" });
 const hShort = h => `${h % 12 || 12}${h < 12 ? "a" : "p"}`;
 const clock = t => new Date(t).toLocaleTimeString("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit" });
+const isFreeze = v => ok(v) && Math.round(v) <= 32; // °F, rounded as displayed
+/** Freeze days as text, with consecutive days joined: "today, Mon–Tue". Empty when there are none. */
+function freezeDays(dates, lows) {
+  const runs = [], name = d => d === today() ? "today" : wday(d);
+  dates.forEach((d, i) => { if (!isFreeze(lows[i])) return; if (i && isFreeze(lows[i - 1])) runs.at(-1)[1] = d; else runs.push([d, d]); });
+  return runs.map(([a, b]) => a === b ? name(a) : `${name(a)}–${name(b)}`).join(", ");
+}
 const byMonth = (dates, v, months, fn) => months.map(m => fn(v.filter((_, i) => dates[i].startsWith(m))));
 // ACIS: "M" missing, "T" trace, "A" suffix = multi-day accumulation.
 const acisNum = s => s === "T" ? 0 : /^-?[\d.]+A?$/.test(s) ? parseFloat(s) : null;
@@ -380,12 +387,13 @@ function draw(el, spec) {
   for (const m of spec.marks) {
     const pts = v => v.map((a, i) => ok(a) ? [X(i), Y(a)] : null);
     if (m.type === "bar") m.v.forEach((v, i) => { if (ok(v) && v !== 0) g.push(`<path class="mark" fill="${m.colors ? m.colors[i] : m.color}" d="${barPath(X(i) - bw / 2, bw, Y(Math.max(y0, 0)), Y(v))}"/>`); });
-    if (m.type === "range") m.hi.forEach((v, i) => { if (ok(v) && ok(m.lo[i])) g.push(`<rect class="mark" x="${X(i) - bw / 2}" y="${Y(v)}" width="${bw}" height="${Math.max(2, Y(m.lo[i]) - Y(v))}" rx="${Math.min(4, bw / 2)}" fill="${m.color}"/>`); });
+    if (m.type === "range") m.hi.forEach((v, i) => { if (ok(v) && ok(m.lo[i])) g.push(`<rect class="mark" x="${X(i) - bw / 2}" y="${Y(v)}" width="${bw}" height="${Math.max(2, Y(m.lo[i]) - Y(v))}" rx="${Math.min(4, bw / 2)}" fill="${m.colors ? m.colors[i] : m.color}"/>`); });
     if (m.type === "line") {
       g.push(`<path class="mark" d="${line(pts(m.v))}" fill="none" stroke="${m.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`);
       if (m.dots) pts(m.v).forEach(p => p && g.push(`<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="${m.color}" stroke="var(--surface)" stroke-width="1.5"/>`));
     }
     if (m.type === "normal") g.push(`<path d="${line(pts(m.v))}" fill="none" stroke="var(--ink2)" stroke-width="1.5" stroke-dasharray="6 4"/>`);
+    if (m.type === "freeze") g.push(`<line class="freeze" x1="${L}" x2="${W - R}" y1="${Y(32)}" y2="${Y(32)}" stroke="var(--cool)" stroke-width="2"/>`);
     if (m.type === "band") g.push(`<path d="${line(pts(m.hi))}${line(pts(m.lo).reverse()).replace("M", "L")}Z" fill="${m.color}" opacity=".18"/>`);
     if (m.type === "now") g.push(`<line x1="${X(m.i)}" x2="${X(m.i)}" y1="${T}" y2="${H - B}" stroke="var(--ink2)"/><text x="${X(m.i) + (m.i > spec.n * .7 ? -5 : 5)}" y="${T + 11}" text-anchor="${m.i > spec.n * .7 ? "end" : "start"}">now</text>`);
   }
@@ -410,7 +418,7 @@ const COLS = [["day", "Today", "hour by hour"], ["week", "Next 7 days", "forecas
 function buildShell() {
   $("top").insertAdjacentHTML("beforeend", ROWS.map(([k, n]) => `<div class="tile card" id="now-${k}"><div><i class="sw" style="background:var(--${k})"></i>${n}</div><div class="val">–</div><div class="sub">Loading…</div></div>`).join(""));
   $("grid").innerHTML = "<div></div>" + COLS.map(([, t, s]) => `<h2>${t} <span>${s}</span></h2>`).join("") + ROWS.map(([k, n, u, d, norm]) =>
-    `<div class="rowhead"><b>${n}</b><div>${u}</div><div><i class="sw" style="background:var(--${k})"></i>${d}</div>${norm ? '<div><i class="dash"></i>normal</div>' : ""}</div>`
+    `<div class="rowhead"><b>${n}</b><div>${u}</div><div><i class="sw" style="background:var(--${k})"></i>${d}</div>${k === "temp" ? '<div><i class="sw" style="background:var(--cool)"></i>freeze day</div>' : ""}${norm ? '<div><i class="dash"></i>normal</div>' : ""}</div>`
     + COLS.map(([c]) => `<div class="cell card" id="${k}-${c}" role="button" tabindex="0" title=""><div class="cap">&nbsp;</div><div class="plot"><div class="msg">Loading…</div></div></div>`).join("")).join("");
 }
 function tile(k, val, unit, sub) { const e = $("now-" + k); e.querySelector(".val").innerHTML = `${esc(val)} <small>${esc(unit)}</small>`; e.querySelector(".sub").textContent = sub; }
@@ -454,8 +462,9 @@ function renderGrid() {
   const last30 = (d, v) => [d.slice(-30), v.slice(-30)];
 
   // Today
-  cell("temp-day", "forecast", ({ hourly: h }) => ({ cap: `High ${f(max(h.temperature_2m), 0, "°")} · Low ${f(min(h.temperature_2m), 0, "°")}`,
-    cols: [hL, col("Temperature", h.temperature_2m, 0, "°F")], y: rangeTicks(h.temperature_2m), ticks: hTicks, marks: [lineM("temp", h.temperature_2m), now(hourNow)] }));
+  cell("temp-day", "forecast", ({ hourly: h }) => { const v = h.temperature_2m, freeze = isFreeze(min(v));
+    return { cap: `High ${f(max(v), 0, "°")} · Low ${f(min(v), 0, "°")}${freeze ? " · freeze" : ""}`,
+      cols: [hL, col("Temperature", v, 0, "°F")], y: rangeTicks(freeze ? [...v, 32] : v), ticks: hTicks, marks: [...(freeze ? [{ type: "freeze" }] : []), lineM("temp", v), now(hourNow)] }; });
   cell("rain-day", "forecast", ({ hourly: h }) => ({ cap: `Total ${f(sum(h.precipitation), 2, " in")} · ${f(max(h.precipitation_probability), 0, "%")} chance`,
     cols: [hL, col("Rain", h.precipitation, 2, " in"), col("Chance", h.precipitation_probability, 0, "%")], y: zeroTicks(h.precipitation, .1), empty: max(h.precipitation) === 0 && "No rain expected", ticks: hTicks, marks: [bar("rain", h.precipitation), now(hourNow)] }));
   cell("wind-day", "forecast", ({ hourly: h }) => ({ cap: `Peak ${f(max(h.wind_speed_10m))} · gusts to ${f(max(h.wind_gusts_10m))} mph`,
@@ -466,9 +475,11 @@ function renderGrid() {
     cols: [hL, col("US AQI", a.hourly)], y: aqiTicks(a.hourly), ticks: hTicks, marks: [lineM("aqi", a.hourly), now(hourNow)] }));
 
   // Next 7 days
-  cell("temp-week", "forecast", ({ daily: d }) => ({ cap: `Highs ${f(min(d.temperature_2m_max))}–${f(max(d.temperature_2m_max))}° · coldest ${f(min(d.temperature_2m_min))}°`,
-    cols: [weekL(d.time), col("High", d.temperature_2m_max, 0, "°F"), col("Low", d.temperature_2m_min, 0, "°F")], y: rangeTicks([...d.temperature_2m_max, ...d.temperature_2m_min]), ticks: weekT(d.time),
-    marks: [{ type: "range", lo: d.temperature_2m_min, hi: d.temperature_2m_max, color: "var(--temp)" }] }));
+  cell("temp-week", "forecast", ({ daily: d }) => { const hi = d.temperature_2m_max, lo = d.temperature_2m_min, days = freezeDays(d.time, lo);
+    const long = isStale("forecast") && days.split(", ").length > 2; // three names do not fit beside the stale badge
+    return { cap: days ? `Freeze: ${long ? `${lo.filter(isFreeze).length} days, in blue` : days}` : `Highs ${f(min(hi))}–${f(max(hi))}° · coldest ${f(min(lo))}°`,
+      cols: [weekL(d.time), col("High", hi, 0, "°F"), col("Low", lo, 0, "°F"), lab("Freeze", lo.map(v => !ok(v) ? "–" : isFreeze(v) ? "Yes" : "No"))], y: rangeTicks([...hi, ...lo]), ticks: weekT(d.time),
+      marks: [{ type: "range", lo, hi, colors: lo.map(v => `var(--${isFreeze(v) ? "cool" : "temp"})`) }] }; });
   cell("rain-week", "forecast", ({ daily: d }) => ({ cap: `Total ${f(sum(d.precipitation_sum), 2, " in")} · ${f(max(d.precipitation_probability_max), 0, "%")} chance`,
     cols: [weekL(d.time), col("Rain", d.precipitation_sum, 2, " in"), col("Chance", d.precipitation_probability_max, 0, "%")], y: zeroTicks(d.precipitation_sum, .1), empty: max(d.precipitation_sum) === 0 && "No rain expected", ticks: weekT(d.time), marks: [bar("rain", d.precipitation_sum)] }));
   cell("wind-week", "forecast", ({ daily: d }) => ({ cap: `Peak ${f(max(d.wind_speed_10m_max))} · gusts to ${f(max(d.wind_gusts_10m_max))} mph`,

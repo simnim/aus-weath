@@ -347,6 +347,73 @@ def test_extreme_weather_still_fits(make_dashboard, artifacts, height, aqi, labe
     assert_layout(dash, height)
 
 
+def freeze_forecast(lows, hours=None):
+    """The recorded forecast (Sat Dec 19 to Fri Dec 25) with new daily lows and, optionally, today's 24 temperatures."""
+    forecast = load("forecast")
+    forecast["daily"]["temperature_2m_min"] = lows
+    if hours:
+        forecast["hourly"]["temperature_2m"][:24] = hours
+    return json.dumps(forecast)
+
+
+def week_colors(dash):
+    return dash.page.eval_on_selector_all("#temp-week .mark", "els => els.map(e => e.getAttribute('fill').slice(6, -1))")
+
+
+@pytest.mark.parametrize("height", [1080, 940])
+def test_freeze_days_are_marked(make_dashboard, artifacts, height):
+    dash = make_dashboard(height=height)
+    # 32.4 shows as 32° and counts; 32.6 shows as 33° and does not.
+    dash.overrides["forecast"] = freeze_forecast([27.6, 32.6, 30.0, 32.4, 40.0, 25.0, 39.0], [27.6, 28, 29, 30] + [45] * 20)
+    page = dash.open().page
+    page.screenshot(path=artifacts / f"freeze-{height}.png")
+    assert dash.text("#temp-week .cap") == "Freeze: today, Mon–Tue, Thu"
+    assert week_colors(dash) == ["cool", "temp", "cool", "cool", "temp", "cool", "temp"]
+    assert dash.text("#temp-day .cap") == "High 45° · Low 28° · freeze"
+    assert page.locator(".freeze").count() == page.locator("#temp-day .freeze").count() == 1
+    assert_layout(dash, height)
+    page.locator("#temp-week .mark").first.hover()
+    assert "Freeze: Yes" in dash.text("#tip")
+    page.locator("#temp-week").click()
+    assert page.locator("dialog td:last-child").all_inner_texts() == ["Yes", "No", "Yes", "Yes", "No", "Yes", "No"]
+
+
+def test_freeze_all_week(dashboard):
+    dashboard.overrides["forecast"] = freeze_forecast([20.0] * 7, [20 + i % 8 for i in range(24)])
+    dashboard.open()
+    assert dashboard.text("#temp-week .cap") == "Freeze: today–Fri"
+    line, plot = (dashboard.page.locator(f"#temp-day {s}").bounding_box() for s in (".freeze", ".plot"))
+    assert plot["y"] <= line["y"] <= plot["y"] + plot["height"]
+    assert_layout(dashboard, 1080)
+
+
+@pytest.mark.parametrize("lows, fresh, stale", [
+    ([30, 40, 30, 30, 40, 30, 30], "today, Mon–Tue, Thu–Fri", "5 days, in blue"),
+    ([30, 40, 30, 40, 30, 40, 30], "today, Mon, Wed, Fri", "4 days, in blue"),
+    ([30, 30, 40, 30, 30, 30, 40], "today–Sun, Tue–Thu", "today–Sun, Tue–Thu"),
+])
+def test_long_freeze_captions_fit(dashboard, lows, fresh, stale):
+    dashboard.overrides["forecast"] = freeze_forecast(lows, [10] * 12 + [45] * 12)
+    dashboard.open()
+    assert dashboard.text("#temp-week .cap") == f"Freeze: {fresh}"
+    assert_layout(dashboard, 1080)
+    dashboard.overrides["forecast"] = 500
+    dashboard.page.clock.fast_forward("02:00:00")
+    dashboard.settle()
+    caption = dashboard.text("#temp-week .cap")
+    assert "stale" in caption and caption.endswith(f"Freeze: {stale}")
+    assert_layout(dashboard, 1080)
+
+
+def test_no_freeze_shown_without_one(dashboard):
+    dashboard.overrides["forecast"] = freeze_forecast([37.8, None, 59.2, 59.6, 44.0, 37.2, 39.4])  # a missing low is not a freeze
+    dashboard.open()
+    assert dashboard.text("#temp-week .cap") == "Highs 59–74° · coldest 37°"
+    assert dashboard.text("#temp-day .cap") == "High 66° · Low 38°"
+    assert set(week_colors(dashboard)) == {"temp"}
+    assert dashboard.page.locator(".freeze").count() == 0
+
+
 def test_failed_alerts_do_not_claim_all_clear(dashboard):
     dashboard.overrides["alerts"] = 500
     assert "unavailable" in dashboard.open().text("#alerts")

@@ -24,6 +24,7 @@ python3 serve.py --port 0    # pick a free port
 | Last 12 months | The last 12 complete months |
 
 - Dashed lines are 1991–2020 normals (temperature and rain only).
+- Blue bars in the 7-day Temperature chart are predicted freeze days, named in the caption (or counted, if the list is too long to fit beside a "⚠ stale" badge): the low, rounded, is 32°F or below. Today counts from midnight to midnight, so a freeze earlier this morning is included. When today has one, its hourly chart shows a blue line at 32°.
 - The strip under the top tiles shows today's sun and moon. First and last light are civil twilight, when the sun is 6° below the horizon. The bar runs midnight to midnight: gray is night, dull yellow twilight, bright yellow day.
 - Hover over a chart for values. Click it, or press Enter, for a table.
 - With several alerts, the most severe is shown with a count, such as "+2". Hover for the full list.
@@ -99,10 +100,11 @@ Tests never call live APIs. Every external request gets a recorded response from
 - every chart has plotted data;
 - sun, twilight and moon times are within 2 minutes of US Naval Observatory values, and moon phases within 20 minutes;
 - caching, hourly refresh, retries and failures behave as described above;
+- predicted freeze days, including today, are marked, and days at 33°F or above are not;
 - the layout still holds with severe weather, bad air, several alerts or every source stale;
 - El Niño, La Niña, neutral and unreadable bulletins show the right status.
 
-**Outputs:** `artifacts/dashboard-1080p-light.png`, `dashboard-1080p-dark.png`, and PNGs of the 940px-high, 1440px-wide, 390px-wide and simulated extreme-weather (`extreme-*.png`) layouts. The folder is not committed.
+**Outputs:** `artifacts/dashboard-1080p-light.png`, `dashboard-1080p-dark.png`, and PNGs of the 940px-high, 1440px-wide, 390px-wide simulated extreme-weather (`extreme-*.png`) and simulated freeze (`freeze-*.png`) layouts. The folder is not committed.
 
 `uv run python tests/capture_fixtures.py` re-records the main fixtures from the live APIs and saves `artifacts/live-1080p.png`. Tests that check specific values then need updating.
 
