@@ -413,7 +413,7 @@ function showTip(e) {
 /* ---------- main grid ---------- */
 const ROWS = [
   ["temp", "Temperature", "°F", "high to low", true], ["rain", "Rain", "inches", "total", true],
-  ["wind", "Wind", "mph", "daily max"], ["hum", "Humidity", "%", "daily average"], ["aqi", "Pollution", "US AQI", "daily peak"] ];
+  ["hum", "Humidity", "%", "daily average"], ["wind", "Wind", "mph", "daily max"], ["aqi", "Pollution", "US AQI", "daily peak"] ];
 const COLS = [["day", "Today", "hour by hour"], ["week", "Next 7 days", "forecast"], ["month", "Last 30 days", "daily"], ["year", "Last 12 months", "by month"]];
 function buildShell() {
   $("top").insertAdjacentHTML("beforeend", ROWS.map(([k, n]) => `<div class="tile card" id="now-${k}"><div><i class="sw" style="background:var(--${k})"></i>${n}</div><div class="val">–</div><div class="sub">Loading…</div></div>`).join(""));
