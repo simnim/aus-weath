@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Austin 78745 weather, climate and El Niño</title>
+<link rel="icon" href="data:,">
+<style>
+:root {
+  color-scheme: light;
+  --plane:#f9f9f9; --surface:#ffffff; --ink:#191919; --ink2:#666666;
+  --grid:#e7e7e7; --axis:#c2c2c2; --ring:rgba(11,11,11,.10);
+  --temp:#f47230; --rain:#257de0; --wind:#00b894; --hum:#6a4ce2; --aqi:#ee7fac;
+  --warm:#dc3c3d; --cool:#257de0; --mid:#c2c2c2; --alert:#fbb315;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --plane:#0b0b0b; --surface:#191919; --ink:#efefef; --ink2:#9c9c9c;
+    --grid:#303030; --axis:#474747; --ring:rgba(255,255,255,.10);
+    --temp:#e76624; --rain:#338ced; --wind:#00a888; --hum:#9887ef; --aqi:#e24d8b;
+    --warm:#eb6263; --cool:#338ced; --mid:#5c5c5c;
+  }
+}
+* { box-sizing:border-box; margin:0; }
+html { font:16px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif; }
+body { background:var(--plane); color:var(--ink); height:100vh; min-height:900px; min-width:1280px;
+  padding:10px 14px 8px; display:grid; gap:8px 12px;
+  grid-template:"top enso" 104px "grid enso" minmax(0,1fr) "foot foot" auto / minmax(0,1fr) 496px; }
+a { color:inherit; }
+.muted { color:var(--ink2); }
+.card { background:var(--surface); border-radius:8px; box-shadow:0 0 0 1px var(--ring); }
+
+#top { grid-area:top; display:grid; grid-template-columns:330px repeat(5,minmax(0,1fr)); gap:8px; }
+#place { padding:2px 4px; }
+h1 { font-size:26px; line-height:1.15; }
+#alerts { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#alerts.on { background:var(--alert); color:#0b0b0b; border-radius:4px; padding:0 6px; }
+.tile { padding:7px 12px; white-space:nowrap; overflow:hidden; }
+.tile .val { font-size:36px; font-weight:600; line-height:1.15; }
+.tile .val small { font-size:18px; font-weight:500; color:var(--ink2); }
+.tile .sub { color:var(--ink2); overflow:hidden; text-overflow:ellipsis; }
+.sw { display:inline-block; width:12px; height:12px; border-radius:3px; margin-right:6px; }
+
+#grid { grid-area:grid; display:grid; gap:6px 8px;
+  grid-template:auto repeat(5,minmax(0,1fr)) / 116px repeat(4,minmax(0,1fr)); }
+#grid h2 { font-size:18px; line-height:1.2; }
+#grid h2 span { font-size:16px; font-weight:400; color:var(--ink2); }
+.rowhead { align-self:center; }
+.rowhead b { font-size:18px; display:block; }
+.rowhead div { color:var(--ink2); line-height:1.25; }
+.dash { display:inline-block; width:18px; border-top:2px dashed var(--ink2); vertical-align:middle; margin-right:5px; }
+.cell { padding:4px 8px 2px; display:flex; flex-direction:column; min-height:0; min-width:0; cursor:pointer;
+  border:0; font:inherit; color:inherit; text-align:left; }
+.cell:focus-visible { outline:2px solid var(--cool); }
+.cap { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; flex:none; }
+.badge { background:var(--alert); color:#0b0b0b; border-radius:4px; padding:0 5px; margin-right:6px; }
+.plot { flex:1; min-height:0; min-width:0; position:relative; }
+.plot svg { position:absolute; inset:0; width:100%; height:100%; display:block; }
+.msg { position:absolute; inset:0; display:grid; place-items:center; color:var(--ink2); }
+svg text { font-size:16px; fill:var(--ink2); font-variant-numeric:tabular-nums; }
+svg text.strong { fill:var(--ink); font-weight:600; }
+
+#enso { grid-area:enso; padding:10px 14px 8px; display:flex; flex-direction:column; gap:6px; min-height:0; }
+#enso h2 { font-size:18px; }
+#enso h3 { font-size:16px; line-height:1.2; }
+#enso-status { font-size:38px; line-height:1.1; font-weight:700; display:flex; align-items:center; gap:10px; }
+#enso-status i { width:18px; height:18px; border-radius:50%; flex:none; }
+#enso-pair { display:grid; grid-template-columns:1fr 1fr; gap:10px; flex:1.1; min-height:0; }
+.mini { display:flex; flex-direction:column; min-height:0; min-width:0; }
+#enso ul { padding-left:20px; }
+#enso-local { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+#enso-local div { border-left:4px solid var(--axis); padding-left:8px; }
+#enso-local b { display:block; font-size:18px; }
+#foot { grid-area:foot; color:var(--ink2); line-height:1.25; }
+
+#tip { position:fixed; pointer-events:none; z-index:9; padding:6px 10px; background:var(--surface); color:var(--ink);
+  border-radius:6px; box-shadow:0 0 0 1px var(--ring),0 4px 14px rgba(0,0,0,.22); display:none; max-width:320px; }
+dialog { margin:auto; border:0; border-radius:10px; background:var(--surface); color:var(--ink); padding:18px; max-height:80vh; }
+dialog table { border-collapse:collapse; margin-top:10px; }
+dialog td,dialog th { padding:3px 14px 3px 0; text-align:right; border-bottom:1px solid var(--grid); font-variant-numeric:tabular-nums; }
+dialog td:first-child,dialog th:first-child { text-align:left; }
+dialog button { font:inherit; padding:4px 14px; float:right; }
+
+/* Below 1080p-class widths: stack the panels and let the page scroll. */
+@media (max-width:1700px) {
+  body { height:auto; min-height:0; min-width:0; grid-template:"top" auto "enso" auto "grid" auto "foot" auto / minmax(0,1fr); }
+  #top { grid-template-columns:repeat(5,minmax(0,1fr)); }
+  #place { grid-column:1/-1; }
+  #grid { grid-template-rows:auto repeat(5,175px); }
+  #enso-pair, #enso .mini { flex:none !important; min-height:auto; }
+  #enso-pair .plot { flex:none; height:170px; }
+  #enso-winters { flex:none; height:190px; }
+}
+@media (max-width:1100px) {
+  #top { grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); }
+  #grid { grid-template:none / repeat(auto-fit,minmax(min(100%,300px),1fr)); grid-auto-rows:auto; }
+  #grid > h2, #grid > div:first-child { display:none; }
+  .rowhead { grid-column:1/-1; margin-top:8px; }
+  .cell { height:195px; }
+  .cell::before { content:attr(data-title); font-weight:600; }
+}
+@media (max-width:520px) { #enso-pair, #enso-local { grid-template-columns:1fr; } .tile .sub, .cap, #alerts { white-space:normal; } #enso-status { font-size:30px; } }
+</style>
+</head>
+<body>
+<header id="top">
+  <div id="place">
+    <h1>Austin, TX 78745</h1>
+    <div id="season" class="muted"></div>
+    <div id="updated" class="muted">Loading…</div>
+    <div id="alerts" class="muted">Checking alerts…</div>
+  </div>
+</header>
+<main id="grid"></main>
+<aside id="enso" class="card">
+  <h2>El Niño / La Niña status</h2>
+  <div id="enso-status">Loading…</div>
+  <div id="enso-quote"></div>
+  <div id="enso-pair">
+    <div class="mini"><h3>Niño 3.4 so far, °C <span class="muted">(unofficial)</span></h3><div class="plot" id="enso-history"></div></div>
+    <div class="mini"><h3>CPC outlook, °C <span class="muted">(68% range)</span></h3><div class="plot" id="enso-outlook"></div></div>
+  </div>
+  <h2 id="enso-fx-title">What it means for Austin</h2>
+  <div id="enso-local"></div>
+  <ul id="enso-effects"></ul>
+  <div class="mini" style="flex:1"><h3>Austin Dec–Feb rain by phase, inches <span class="muted">(1 dot = 1 winter)</span></h3><div class="plot" id="enso-winters"></div></div>
+  <div id="enso-caveat" class="muted"></div>
+</aside>
+<footer id="foot">
+  <div id="sources">Data: <a href="https://open-meteo.com/">Weather and air quality by Open-Meteo.com</a> (CC BY 4.0, summarized; air quality is modeled from CAMS) ·
+    <a href="https://www.rcc-acis.org/">NOAA Regional Climate Centers ACIS</a>, Austin-Bergstrom station ·
+    <a href="https://www.cpc.ncep.noaa.gov/products/analysis_monitoring/enso_advisory/ensodisc.shtml">NOAA CPC</a>, NWS and NCEI. Not for safety decisions.</div>
+  <div id="fresh"></div>
+</footer>
+<div id="tip" role="status"></div>
+<dialog id="dlg"></dialog>
+
+<script>
+"use strict";
+/* ---------- helpers ---------- */
+const LAT = 30.207, LON = -97.796, TZ = "America/Chicago", STATION = "KAUS";
+const HOUR = 3600e3, DAY = 24 * HOUR;
+const MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const ok = v => v !== null && v !== undefined && Number.isFinite(v);
+const vals = a => a.filter(ok);
+const sum = a => vals(a).reduce((x, y) => x + y, 0);
+const mean = a => vals(a).length ? sum(a) / vals(a).length : null;
+const max = a => vals(a).length ? Math.max(...vals(a)) : null;
+const min = a => vals(a).length ? Math.min(...vals(a)) : null;
+const median = a => { const s = vals(a).sort((x, y) => x - y), n = s.length; return n ? (s[(n - 1) >> 1] + s[n >> 1]) / 2 : null; };
+const f = (v, d = 0, unit = "") => ok(v) ? (Math.abs(v) < .5 * 10 ** -d ? 0 : v).toFixed(d) + unit : "–";
+const signed = (v, d = 1) => ok(v) ? (v > 0 ? "+" : "") + f(v, d) : "–";
+// Calendar dates are Austin dates held as YYYY-MM-DD strings; arithmetic is done in UTC.
+const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+const addDays = (d, n) => new Date(Date.parse(d + "T00:00Z") + n * DAY).toISOString().slice(0, 10);
+const addMonths = (ym, n) => { const t = +ym.slice(0, 4) * 12 + +ym.slice(5, 7) - 1 + n; return `${Math.floor(t / 12)}-${String(t % 12 + 1).padStart(2, "0")}`; };
+const dShort = d => `${MON[+d.slice(5, 7) - 1]} ${+d.slice(8, 10)}`;
+const wday = d => new Date(d + "T12:00Z").toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" });
+const hShort = h => `${h % 12 || 12}${h < 12 ? "a" : "p"}`;
+const clock = t => new Date(t).toLocaleTimeString("en-US", { timeZone: TZ, hour: "numeric", minute: "2-digit" });
+const byMonth = (dates, v, months, fn) => months.map(m => fn(v.filter((_, i) => dates[i].startsWith(m))));
+// ACIS: "M" missing, "T" trace, "A" suffix = multi-day accumulation.
+const acisNum = s => s === "T" ? 0 : /^-?[\d.]+A?$/.test(s) ? parseFloat(s) : null;
+const aqiCat = v => !ok(v) ? "–" : v <= 50 ? "Good" : v <= 100 ? "Moderate" : v <= 150 ? "Unhealthy for some" : v <= 200 ? "Unhealthy" : v <= 300 ? "Very unhealthy" : "Hazardous";
+const WMO = c => c === 0 ? "Clear" : c <= 2 ? "Partly cloudy" : c === 3 ? "Overcast" : c <= 48 ? "Fog" : c <= 57 ? "Drizzle" : c <= 67 ? "Rain" : c <= 77 ? "Snow" : c <= 82 ? "Showers" : c <= 86 ? "Snow showers" : "Thunderstorm";
+const compass = d => ["N","NE","E","SE","S","SW","W","NW"][Math.round(d / 45) % 8];
+
+/* ---------- parsing (pure, covered by tests) ---------- */
+const SEASONS = ["DJF","JFM","FMA","MAM","AMJ","MJJ","JJA","JAS","ASO","SON","OND","NDJ"];
+const PHASE = /\b(El Ni[nñ]o|La Ni[nñ]a|ENSO[- ]neutral)/i;
+const phaseKey = s => /El/i.test(s) && !/ENSO/i.test(s) ? "nino" : /La/i.test(s) && !/ENSO/i.test(s) ? "nina" : "neutral";
+
+/** Read the CURRENT phase from CPC prose. Returns null when unsure, never a guess. */
+function parsePhase(text) {
+  const issued = (text.match(/^\s*\d{3,4} [AP]M E[SD]T \w{3} (\w{3} \d{1,2} \d{4})/im) || [])[1] || "";
+  const sentences = text.replace(/\s+/g, " ").split(/(?<=[a-z)]\.) /i);
+  for (const raw of sentences) {
+    for (const part of raw.split(/,|;|\b(?:but|while|although|though|however)\b/i)) {
+      const m = part.match(PHASE);
+      if (!m || !/\b(continues?|persists?|present|ongoing|currently|remains?|observed|underway|in place)\b/i.test(part)) continue;
+      if (/\b(develop\w*|potential|possible|transition\w*|ended|dissipat\w*|no longer|not|typical\w*|watch|if|during|teleconnections?|composites?)\b/i.test(part)) continue;
+      if (/^\s*(impacts?|effects?|influences?|signals?)\b/i.test(part.slice(m.index + m[0].length))) continue; // noun use, not a status
+      const s = part.slice(0, m.index).match(/\b(very strong|strong|moderate|weak)\s*$/i);
+      // Drop the bulletin header if it is glued to the first sentence.
+      const quote = raw.replace(/^.*NON-TECHNICAL USERS\s*/i, "").replace(/^.*OUTLOOK DISCUSSION FOR \w+ \d{4}\s*/i, "");
+      return { phase: phaseKey(m[1]), strength: s ? s[1].toLowerCase() : "", quote, issued };
+    }
+  }
+  return null;
+}
+function parseOutlook(text) {
+  const row = k => ((text.match(new RegExp(`^${k} +(.*)$`, "m")) || [])[1] || "").trim().split(/\s+/);
+  const seasons = row("TYPE"), [mid, hi, lo] = ["CONS", "U68", "L68"].map(k => row(k).map(Number));
+  if (seasons.length < 6 || !seasons.every(s => SEASONS.includes(s)) || [mid, hi, lo].some(a => a.length !== seasons.length || !a.every(ok)))
+    throw Error("outlook table not recognized");
+  return { seasons, mid, hi, lo };
+}
+/** NCEI file: year month NINO3 NINO4 NINO3.4 NINO1.2 on a 1971-2000 base; rebase 3.4 to 1991-2020. */
+function parseNino(text) {
+  const rows = text.trim().split("\n").map(l => l.trim().split(/\s+/).map(Number)).filter(r => r.length === 6 && r.every(ok) && r[4] > -90);
+  const base = MON.map((_, m) => mean(rows.filter(r => r[1] === m + 1 && r[0] >= 1991 && r[0] <= 2020).map(r => r[4])));
+  const out = rows.filter(r => r[0] >= 1949).map(r => [r[0], r[1], +(r[4] - base[r[1] - 1]).toFixed(4)]);
+  if (out.length < 400 || !base.every(ok)) throw Error("Niño index not recognized");
+  return out;
+}
+const phaseOf = v => v >= .5 ? "nino" : v <= -.5 ? "nina" : "neutral";
+function strengthOf(v) { const a = Math.abs(v); return a < .5 ? "" : a < 1 ? "weak" : a < 1.5 ? "moderate" : a < 2 ? "strong" : "very strong"; }
+
+/* ---------- sources: url, lifetime and reducer (only plotted values are cached) ---------- */
+const OM = `latitude=${LAT}&longitude=${LON}&timezone=${encodeURIComponent(TZ)}`;
+const yearStart = () => addMonths(today().slice(0, 7), -12) + "-01";
+const acis = p => "https://data.rcc-acis.org/StnData?params=" + encodeURIComponent(JSON.stringify({ sid: STATION, ...p }));
+const mly = (name, reduce, extra) => ({ name, interval: "mly", duration: "mly", reduce, ...extra });
+const cpcGis = v => `https://mapservices.weather.noaa.gov/vector/rest/services/outlooks/cpc_sea_${v}_outlk/MapServer/0/query?geometry=${LON},${LAT}&geometryType=esriGeometryPoint&inSR=4326&spatialRel=esriSpatialRelIntersects&outFields=valid_seas,prob,cat&returnGeometry=false&f=json`;
+const gisReduce = j => { const a = j.features[0].attributes; return { season: a.valid_seas, prob: a.prob, cat: a.cat }; };
+const product = l => `https://api.weather.gov/products/types/PMD/locations/${l}/latest`;
+const SRC = {
+  forecast: { label: "Forecast", ttl: HOUR,
+    url: () => `https://api.open-meteo.com/v1/forecast?${OM}&temperature_unit=fahrenheit&wind_speed_unit=mph&precipitation_unit=inch&forecast_days=7`
+      + "&current=temperature_2m,apparent_temperature,relative_humidity_2m,dew_point_2m,wind_speed_10m,wind_gusts_10m,wind_direction_10m,weather_code"
+      + "&hourly=temperature_2m,relative_humidity_2m,precipitation,precipitation_probability,wind_speed_10m,wind_gusts_10m"
+      + "&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,precipitation_probability_max,wind_speed_10m_max,wind_gusts_10m_max,relative_humidity_2m_mean,sunrise,sunset",
+    reduce: j => ({ now: j.current, daily: j.daily,
+      hourly: Object.fromEntries(Object.entries(j.hourly).map(([k, v]) => [k, v.filter((_, i) => j.hourly.time[i].startsWith(j.daily.time[0]))])) }) },
+  air: { label: "Air", ttl: HOUR,
+    url: () => `https://air-quality-api.open-meteo.com/v1/air-quality?${OM}&forecast_days=7&current=us_aqi,pm2_5,ozone&hourly=us_aqi`,
+    reduce: j => { const days = [...new Set(j.hourly.time.map(t => t.slice(0, 10)))];
+      return { now: j.current, days, hourly: j.hourly.us_aqi.filter((_, i) => j.hourly.time[i].startsWith(days[0])), peak: byMonth(j.hourly.time, j.hourly.us_aqi, days, max) }; } },
+  alerts: { label: "Alerts", ttl: HOUR, url: () => `https://api.weather.gov/alerts/active?point=${LAT},${LON}`,
+    reduce: j => { const rank = x => { const i = ["Extreme", "Severe", "Moderate", "Minor"].indexOf(x.properties.severity); return i < 0 ? 4 : i; }; // worst first
+      return [...j.features].sort((a, b) => rank(a) - rank(b)).map(x => ({ event: x.properties.event, headline: x.properties.headline || "" })); } },
+  station: { label: "Station days", ttl: DAY,
+    url: () => acis({ sdate: addDays(today(), -30), edate: addDays(today(), -1),
+      elems: [...["maxt", "mint", "pcpn"].map(name => ({ name })), ...["maxt", "mint", "pcpn"].map(name => ({ name, normal: "1" }))] }),
+    reduce: j => ({ d: j.data.map(r => r[0]), v: [1, 2, 3, 4, 5, 6].map(c => j.data.map(r => acisNum(r[c]))) }) },
+  climate: { label: "Station months", ttl: DAY,
+    url: () => acis({ sdate: "1949-12", edate: addMonths(today().slice(0, 7), -1),
+      elems: [mly("maxt", "mean", { maxmissing: 3 }), mly("mint", "mean", { maxmissing: 3 }), mly("pcpn", "sum", { maxmissing: 3 })] }),
+    reduce: j => ({ m: j.data.map(r => r[0]), v: [1, 2, 3].map(c => j.data.map(r => acisNum(r[c]))) }) },
+  normals: { label: "Normals", ttl: DAY,
+    url: () => acis({ sdate: yearStart().slice(0, 7), edate: addMonths(today().slice(0, 7), -1),
+      elems: [mly("maxt", "mean", { normal: "1" }), mly("mint", "mean", { normal: "1" }), mly("pcpn", "sum", { normal: "1" })] }),
+    reduce: j => ({ m: j.data.map(r => r[0]), v: [1, 2, 3].map(c => j.data.map(r => acisNum(r[c]))) }) },
+  history: { label: "Wind/humidity history", ttl: DAY,
+    url: () => `https://archive-api.open-meteo.com/v1/archive?${OM}&wind_speed_unit=mph&start_date=${yearStart()}&end_date=${addDays(today(), -1)}&daily=wind_speed_10m_max,relative_humidity_2m_mean`,
+    reduce: j => ({ d: j.daily.time, wind: j.daily.wind_speed_10m_max, hum: j.daily.relative_humidity_2m_mean }) },
+  airHistory: { label: "Air history", ttl: DAY,
+    url: () => `https://air-quality-api.open-meteo.com/v1/air-quality?${OM}&start_date=${yearStart()}&end_date=${addDays(today(), -1)}&hourly=us_aqi`,
+    reduce: j => { const g = new Map(); j.hourly.time.forEach((t, i) => { const d = t.slice(0, 10), v = j.hourly.us_aqi[i]; g.set(d, Math.max(g.get(d) ?? -1, v ?? -1)); });
+      return { d: [...g.keys()], v: [...g.values()].map(v => v < 0 ? null : v) }; } },
+  cpcSeason: { label: "CPC status", ttl: DAY, url: () => product("90D"), reduce: j => parsePhase(j.productText) || { phase: null } },
+  cpcMonth: { label: "CPC monthly", ttl: DAY, when: () => S.cpcSeason.fails > 0 || (S.cpcSeason.data && !S.cpcSeason.data.phase), // backup only
+    url: () => product("30D"), reduce: j => parsePhase(j.productText) || { phase: null } },
+  cpcOutlook: { label: "CPC outlook", ttl: DAY, url: () => product("SST"), reduce: j => parseOutlook(j.productText) },
+  cpcRain: { label: "CPC rain odds", ttl: DAY, url: () => cpcGis("precip"), reduce: gisReduce },
+  cpcTemp: { label: "CPC temp odds", ttl: DAY, url: () => cpcGis("temp"), reduce: gisReduce },
+  nino: { label: "Niño index", ttl: DAY, url: () => "https://www.ncei.noaa.gov/pub/data/cmb/ersst/v5/index/ersst.v5.el_nino.dat", text: true, reduce: parseNino },
+};
+
+/* ---------- fetch, cache, schedule ---------- */
+const CACHE = "atx78745:v1:";
+const JITTER = Math.random() * 3 * 60e3; // spread hourly refreshes between visitors
+const S = Object.fromEntries(Object.keys(SRC).map(k => [k, { t: 0, data: null, fails: 0, retryAt: 0, busy: false }]));
+function readCache(k) {
+  try { const c = JSON.parse(localStorage.getItem(CACHE + k)); if (c && c.t > S[k].t && c.t <= Date.now()) { S[k].t = c.t; S[k].data = c.data; S[k].fails = 0; } } catch { /* storage blocked or corrupt */ }
+}
+const expired = k => Date.now() - S[k].t >= SRC[k].ttl + JITTER;
+async function load(k) {
+  const s = S[k]; s.busy = true;
+  try {
+    const r = await fetch(SRC[k].url(), { signal: AbortSignal.timeout(45e3) });
+    if (!r.ok) throw Error("HTTP " + r.status);
+    s.data = SRC[k].reduce(SRC[k].text ? await r.text() : await r.json());
+    s.t = Date.now(); s.fails = 0;
+    try { localStorage.setItem(CACHE + k, JSON.stringify({ t: s.t, data: s.data })); } catch { /* works without storage */ }
+  } catch (e) {
+    s.fails++; s.retryAt = Date.now() + ([1, 5, 10, 20, 40][s.fails - 1] ?? 60) * 60e3; // one quick retry for brief outages, then back off
+    console.warn(`${k}: ${e.message}`);
+  }
+  s.busy = false;
+  render();
+}
+async function refresh() {
+  if (document.hidden) return;
+  const due = k => { if (S[k].busy || (SRC[k].when && !SRC[k].when())) return false; readCache(k); return expired(k) && Date.now() >= S[k].retryAt; };
+  await Promise.all(Object.keys(SRC).filter(k => !SRC[k].when && due(k)).map(load));
+  await Promise.all(Object.keys(SRC).filter(k => SRC[k].when && due(k)).map(load));
+}
+
+/* ---------- charts ---------- */
+const CHARTS = new Map(); // plot element -> spec, kept for resize and tooltips
+function niceTicks(lo, hi, n = 3) {
+  const raw = (hi - lo) / n || 1, p = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 2.5, 4, 5, 10].map(x => x * p).find(x => x >= raw - 1e-9);
+  const out = []; for (let v = Math.floor(lo / step + 1e-9) * step; v < hi + step - 1e-9; v += step) out.push(+v.toFixed(6)); return out;
+}
+function line(pts) { let d = "", pen = false; for (const p of pts) { if (!p) { pen = false; continue; } d += `${pen ? "L" : "M"}${p[0].toFixed(1)} ${p[1].toFixed(1)}`; pen = true; } return d; }
+function barPath(x, w, yBase, yEnd) {
+  const r = Math.min(4, w / 2, Math.abs(yBase - yEnd)), s = yEnd < yBase ? 1 : -1;
+  return `M${x} ${yBase}V${yEnd + s * r}Q${x} ${yEnd} ${x + r} ${yEnd}H${x + w - r}Q${x + w} ${yEnd} ${x + w} ${yEnd + s * r}V${yBase}Z`;
+}
+/** spec: n, ticks[{i,t}], y[ticks], color, marks[], tip(i), label, dec */
+function draw(el, spec) {
+  CHARTS.set(el, spec);
+  const W = el.clientWidth, H = el.clientHeight; if (!W || !H) return;
+  const L = spec.left ?? 44, R = 8, T = 9, B = 21, y0 = spec.y[0], y1 = spec.y.at(-1);
+  const band = (W - L - R) / spec.n, X = i => L + band * (i + .5), Y = v => T + (H - T - B) * (1 - (v - y0) / (y1 - y0));
+  const bw = Math.min(24, Math.max(2, band - 2)), g = [];
+  for (const v of spec.y) g.push(`<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--${v === 0 || v === y0 ? "axis" : "grid"})"/>`,
+    `<text x="${L - 6}" y="${Y(v) + 5}" text-anchor="end">${spec.signed ? signed(v, 0) : +v.toFixed(2)}</text>`);
+  for (const { i, t } of spec.ticks) {
+    const w = t.length * 9, x = Math.min(W - w / 2 - 2, Math.max(L + w / 2 - 3, X(i)));
+    g.push(`<text x="${x}" y="${H - 4}" text-anchor="middle">${esc(t)}</text>`);
+  }
+  for (const m of spec.marks) {
+    const pts = v => v.map((a, i) => ok(a) ? [X(i), Y(a)] : null);
+    if (m.type === "bar") m.v.forEach((v, i) => { if (ok(v) && v !== 0) g.push(`<path class="mark" fill="${m.colors ? m.colors[i] : m.color}" d="${barPath(X(i) - bw / 2, bw, Y(Math.max(y0, 0)), Y(v))}"/>`); });
+    if (m.type === "range") m.hi.forEach((v, i) => { if (ok(v) && ok(m.lo[i])) g.push(`<rect class="mark" x="${X(i) - bw / 2}" y="${Y(v)}" width="${bw}" height="${Math.max(2, Y(m.lo[i]) - Y(v))}" rx="${Math.min(4, bw / 2)}" fill="${m.color}"/>`); });
+    if (m.type === "line") {
+      g.push(`<path class="mark" d="${line(pts(m.v))}" fill="none" stroke="${m.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`);
+      if (m.dots) pts(m.v).forEach(p => p && g.push(`<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="${m.color}" stroke="var(--surface)" stroke-width="1.5"/>`));
+    }
+    if (m.type === "normal") g.push(`<path d="${line(pts(m.v))}" fill="none" stroke="var(--ink2)" stroke-width="1.5" stroke-dasharray="6 4"/>`);
+    if (m.type === "band") g.push(`<path d="${line(pts(m.hi))}${line(pts(m.lo).reverse()).replace("M", "L")}Z" fill="${m.color}" opacity=".18"/>`);
+    if (m.type === "now") g.push(`<line x1="${X(m.i)}" x2="${X(m.i)}" y1="${T}" y2="${H - B}" stroke="var(--ink2)"/><text x="${X(m.i) + (m.i > spec.n * .7 ? -5 : 5)}" y="${T + 11}" text-anchor="${m.i > spec.n * .7 ? "end" : "start"}">now</text>`);
+  }
+  if (spec.na) spec.marks[0].v.forEach((v, i) => ok(v) || g.push(`<text x="${X(i)}" y="${H - B - 6}" text-anchor="middle">n/a</text>`));
+  if (spec.empty) g.push(`<text x="${L + (W - L - R) / 2}" y="${T + (H - T - B) / 2 - 6}" text-anchor="middle">${esc(spec.empty)}</text>`);
+  el.innerHTML = `<svg role="img" aria-label="${esc(spec.label)}">${g.join("")}</svg>`;
+  el._hit = e => { const b = el.getBoundingClientRect(), i = Math.floor((e.clientX - b.left - L) / band); return i >= 0 && i < spec.n ? spec.tip(i) : ""; };
+}
+function showTip(e) {
+  const plot = e.target.closest?.(".plot"), html = plot && plot._hit && plot._hit(e), tip = $("tip");
+  if (!html) { tip.style.display = "none"; return; }
+  tip.innerHTML = html; tip.style.display = "block";
+  tip.style.left = Math.min(innerWidth - tip.offsetWidth - 8, e.clientX + 14) + "px";
+  tip.style.top = Math.max(8, e.clientY - tip.offsetHeight - 12) + "px";
+}
+
+/* ---------- main grid ---------- */
+const ROWS = [
+  ["temp", "Temperature", "°F", "high to low", true], ["rain", "Rain", "inches", "total", true],
+  ["wind", "Wind", "mph", "daily max"], ["hum", "Humidity", "%", "daily average"], ["aqi", "Pollution", "US AQI", "daily peak"] ];
+const COLS = [["day", "Today", "hour by hour"], ["week", "Next 7 days", "forecast"], ["month", "Last 30 days", "daily"], ["year", "Last 12 months", "by month"]];
+function buildShell() {
+  $("top").insertAdjacentHTML("beforeend", ROWS.map(([k, n]) => `<div class="tile card" id="now-${k}"><div><i class="sw" style="background:var(--${k})"></i>${n}</div><div class="val">–</div><div class="sub">Loading…</div></div>`).join(""));
+  $("grid").innerHTML = "<div></div>" + COLS.map(([, t, s]) => `<h2>${t} <span>${s}</span></h2>`).join("") + ROWS.map(([k, n, u, d, norm]) =>
+    `<div class="rowhead"><b>${n}</b><div>${u}</div><div><i class="sw" style="background:var(--${k})"></i>${d}</div>${norm ? '<div><i class="dash"></i>normal</div>' : ""}</div>`
+    + COLS.map(([c]) => `<div class="cell card" id="${k}-${c}" role="button" tabindex="0" title=""><div class="cap">&nbsp;</div><div class="plot"><div class="msg">Loading…</div></div></div>`).join("")).join("");
+}
+function tile(k, val, unit, sub) { const e = $("now-" + k); e.querySelector(".val").innerHTML = `${esc(val)} <small>${esc(unit)}</small>`; e.querySelector(".sub").textContent = sub; }
+
+const cellSpec = {};
+/** Draw one cell from source `src`, or show why it cannot be drawn. `make` returns {cap, cols, ...spec}. */
+function cell(id, src, make) {
+  const el = $(id), cap = el.querySelector(".cap"), plot = el.querySelector(".plot"), s = S[src];
+  const fail = msg => { CHARTS.delete(plot); delete plot._hit; delete cellSpec[id]; cap.innerHTML = "&nbsp;"; plot.innerHTML = `<div class="msg">${msg}</div>`; };
+  if (!s.data) return fail(s.fails ? "Unavailable, will retry" : "Loading…");
+  let spec; try { spec = make(s.data); } catch (e) { console.warn(id, e); return fail("Data not recognized"); }
+  if (!spec.cols.slice(1).some(c => vals(c.v).length)) return fail("No data reported");
+  const stale = isStale(src);
+  cap.innerHTML = (stale ? `<span class="badge">⚠ stale</span>` : "") + esc(spec.cap);
+  const fmt = (c, i) => c.s ? c.v[i] : f(c.v[i], c.d ?? 0, c.u ?? "");
+  spec.n = spec.cols[0].v.length; spec.label = `${el.dataset.title}: ${spec.cap}`;
+  spec.tip = i => `<b>${esc(spec.cols[0].v[i])}</b><br>` + spec.cols.slice(1).map(c => `${esc(c.h)}: ${esc(fmt(c, i))}`).join("<br>");
+  spec.rows = () => spec.cols[0].v.map((_, i) => [spec.cols[0].v[i], ...spec.cols.slice(1).map(c => fmt(c, i))]);
+  cellSpec[id] = spec; draw(plot, spec);
+}
+const isStale = k => !!S[k].data && Date.now() - S[k].t > SRC[k].ttl * 1.5;
+const col = (h, v, d, u) => ({ h, v, d, u });
+const lab = (h, v) => ({ h, v, s: true });
+const bar = (k, v) => ({ type: "bar", v, color: `var(--${k})` });
+const lineM = (k, v, dots) => ({ type: "line", v, color: `var(--${k})`, dots });
+const zeroTicks = (v, floor) => niceTicks(0, Math.max(floor, max(v) ?? 0), 2);
+const rangeTicks = a => niceTicks(min(a) ?? 0, max(a) ?? 100, 2);
+const aqiTicks = v => { const m = max(v) ?? 0; return m <= 100 ? [0, 50, 100] : m <= 200 ? [0, 100, 200] : [0, 150, Math.ceil(m / 150) * 150]; };
+const HUM = [0, 50, 100];
+
+function renderGrid() {
+  const hours = [...Array(24).keys()], hTicks = [0, 6, 12, 18, 23].map(i => ({ i, t: hShort(i) }));
+  const now = hour => ({ type: "now", i: hour }), hourNow = +new Date().toLocaleString("en-US", { timeZone: TZ, hour: "2-digit", hourCycle: "h23" });
+  const hL = lab("Hour", hours.map(hShort));
+  const weekT = d => d.map((x, i) => ({ i, t: wday(x) }));
+  const weekL = d => lab("Day", d.map(x => `${wday(x)} ${dShort(x)}`));
+  const monT = d => [0, 10, 20, 29].filter(i => i < d.length).map(i => ({ i, t: dShort(d[i]) }));
+  const yrT = m => m.map((x, i) => ({ i, t: MON[+x.slice(5) - 1][0] }));
+  const yrL = m => lab("Month", m.map(x => `${MON[+x.slice(5) - 1]} ${x.slice(0, 4)}`));
+  const months = [...Array(12).keys()].map(i => addMonths(today().slice(0, 7), i - 12));
+  const last30 = (d, v) => [d.slice(-30), v.slice(-30)];
+
+  // Today
+  cell("temp-day", "forecast", ({ hourly: h }) => ({ cap: `High ${f(max(h.temperature_2m), 0, "°")} · Low ${f(min(h.temperature_2m), 0, "°")}`,
+    cols: [hL, col("Temperature", h.temperature_2m, 0, "°F")], y: rangeTicks(h.temperature_2m), ticks: hTicks, marks: [lineM("temp", h.temperature_2m), now(hourNow)] }));
+  cell("rain-day", "forecast", ({ hourly: h }) => ({ cap: `Total ${f(sum(h.precipitation), 2, " in")} · ${f(max(h.precipitation_probability), 0, "%")} chance`,
+    cols: [hL, col("Rain", h.precipitation, 2, " in"), col("Chance", h.precipitation_probability, 0, "%")], y: zeroTicks(h.precipitation, .1), empty: max(h.precipitation) === 0 && "No rain expected", ticks: hTicks, marks: [bar("rain", h.precipitation), now(hourNow)] }));
+  cell("wind-day", "forecast", ({ hourly: h }) => ({ cap: `Peak ${f(max(h.wind_speed_10m))} · gusts to ${f(max(h.wind_gusts_10m))} mph`,
+    cols: [hL, col("Wind", h.wind_speed_10m, 0, " mph"), col("Gusts", h.wind_gusts_10m, 0, " mph")], y: zeroTicks(h.wind_speed_10m, 10), ticks: hTicks, marks: [lineM("wind", h.wind_speed_10m), now(hourNow)] }));
+  cell("hum-day", "forecast", ({ hourly: h }) => ({ cap: `Between ${f(min(h.relative_humidity_2m))}% and ${f(max(h.relative_humidity_2m))}%`,
+    cols: [hL, col("Humidity", h.relative_humidity_2m, 0, "%")], y: HUM, ticks: hTicks, marks: [lineM("hum", h.relative_humidity_2m), now(hourNow)] }));
+  cell("aqi-day", "air", a => ({ cap: `Peak ${f(max(a.hourly))} · ${aqiCat(max(a.hourly))}`,
+    cols: [hL, col("US AQI", a.hourly)], y: aqiTicks(a.hourly), ticks: hTicks, marks: [lineM("aqi", a.hourly), now(hourNow)] }));
+
+  // Next 7 days
+  cell("temp-week", "forecast", ({ daily: d }) => ({ cap: `Highs ${f(min(d.temperature_2m_max))}–${f(max(d.temperature_2m_max))}° · coldest ${f(min(d.temperature_2m_min))}°`,
+    cols: [weekL(d.time), col("High", d.temperature_2m_max, 0, "°F"), col("Low", d.temperature_2m_min, 0, "°F")], y: rangeTicks([...d.temperature_2m_max, ...d.temperature_2m_min]), ticks: weekT(d.time),
+    marks: [{ type: "range", lo: d.temperature_2m_min, hi: d.temperature_2m_max, color: "var(--temp)" }] }));
+  cell("rain-week", "forecast", ({ daily: d }) => ({ cap: `Total ${f(sum(d.precipitation_sum), 2, " in")} · ${f(max(d.precipitation_probability_max), 0, "%")} chance`,
+    cols: [weekL(d.time), col("Rain", d.precipitation_sum, 2, " in"), col("Chance", d.precipitation_probability_max, 0, "%")], y: zeroTicks(d.precipitation_sum, .1), empty: max(d.precipitation_sum) === 0 && "No rain expected", ticks: weekT(d.time), marks: [bar("rain", d.precipitation_sum)] }));
+  cell("wind-week", "forecast", ({ daily: d }) => ({ cap: `Peak ${f(max(d.wind_speed_10m_max))} · gusts to ${f(max(d.wind_gusts_10m_max))} mph`,
+    cols: [weekL(d.time), col("Max wind", d.wind_speed_10m_max, 0, " mph"), col("Max gust", d.wind_gusts_10m_max, 0, " mph")], y: zeroTicks(d.wind_speed_10m_max, 10), ticks: weekT(d.time), marks: [bar("wind", d.wind_speed_10m_max)] }));
+  cell("hum-week", "forecast", ({ daily: d }) => ({ cap: `Average ${f(mean(d.relative_humidity_2m_mean), 0, "%")}`,
+    cols: [weekL(d.time), col("Average humidity", d.relative_humidity_2m_mean, 0, "%")], y: HUM, ticks: weekT(d.time), marks: [lineM("hum", d.relative_humidity_2m_mean, true)] }));
+  cell("aqi-week", "air", a => ({ cap: `Worst ${f(max(a.peak))} · ${aqiCat(max(a.peak))}`, na: true,
+    cols: [weekL(a.days), col("Peak AQI", a.peak)], y: aqiTicks(a.peak), ticks: weekT(a.days), marks: [bar("aqi", a.peak)] }));
+
+  // Last 30 days
+  const dl = d => lab("Day", d.map(dShort));
+  cell("temp-month", "station", ({ d, v: [hi, lo, , nh, nl] }) => { const diff = mean(hi.map((h, i) => ok(h) && ok(lo[i]) && ok(nh[i]) ? (h + lo[i] - nh[i] - nl[i]) / 2 : null));
+    return { cap: ok(diff) ? `${f(Math.abs(diff), 1)}° ${diff < 0 ? "cooler" : "warmer"} than normal` : "Compared with normal: –",
+      cols: [dl(d), col("High", hi, 0, "°F"), col("Low", lo, 0, "°F"), col("Normal high", nh, 0, "°F"), col("Normal low", nl, 0, "°F")], y: rangeTicks([...hi, ...lo, ...nh, ...nl]), ticks: monT(d),
+      marks: [{ type: "range", lo, hi, color: "var(--temp)" }, { type: "normal", v: nh }, { type: "normal", v: nl }] }; });
+  cell("rain-month", "station", ({ d, v: [, , p, , , np] }) => ({ cap: `Total ${f(sum(p), 2)} in · normal ${f(sum(np.filter((_, i) => ok(p[i]))), 2)} in`,
+    cols: [dl(d), col("Rain", p, 2, " in"), col("Normal", np, 2, " in")], y: zeroTicks(p, .5), empty: max(p) === 0 && "No rain recorded", ticks: monT(d), marks: [bar("rain", p), { type: "normal", v: np }] }));
+  cell("wind-month", "history", h => { const [d, v] = last30(h.d, h.wind); return { cap: `Windiest ${f(max(v))} mph · average ${f(mean(v))}`,
+    cols: [dl(d), col("Max wind", v, 0, " mph")], y: zeroTicks(v, 10), ticks: monT(d), marks: [bar("wind", v)] }; });
+  cell("hum-month", "history", h => { const [d, v] = last30(h.d, h.hum); return { cap: `Average ${f(mean(v), 0, "%")} · range ${f(min(v))}–${f(max(v))}%`,
+    cols: [dl(d), col("Average humidity", v, 0, "%")], y: HUM, ticks: monT(d), marks: [lineM("hum", v)] }; });
+  cell("aqi-month", "airHistory", h => { const [d, v] = last30(h.d, h.v); return { cap: `Worst ${f(max(v))} · ${v.filter(x => x > 100).length} days above 100`,
+    cols: [dl(d), col("Peak AQI", v)], y: aqiTicks(v), ticks: monT(d), marks: [bar("aqi", v)] }; });
+
+  // Last 12 complete months
+  const pick = (src, c) => months.map(m => { const i = src ? src.m.indexOf(m) : -1; return i < 0 ? null : src.v[c][i]; });
+  const N = S.normals.data;
+  cell("temp-year", "climate", c => { const hi = pick(c, 0), lo = pick(c, 1), nh = pick(N, 0), nl = pick(N, 1), diff = mean(hi.map((h, i) => ok(h) && ok(nh[i]) && ok(lo[i]) ? (h + lo[i] - nh[i] - nl[i]) / 2 : null));
+    return { cap: ok(diff) ? `${f(Math.abs(diff), 1)}° ${diff < 0 ? "cooler" : "warmer"} than normal` : "Normals unavailable",
+      cols: [yrL(months), col("Avg high", hi, 1, "°F"), col("Avg low", lo, 1, "°F"), col("Normal high", nh, 1, "°F"), col("Normal low", nl, 1, "°F")], y: rangeTicks([...hi, ...lo, ...nh, ...nl]), ticks: yrT(months),
+      marks: [{ type: "range", lo, hi, color: "var(--temp)" }, { type: "normal", v: nh }, { type: "normal", v: nl }] }; });
+  cell("rain-year", "climate", c => { const p = pick(c, 2), n = pick(N, 2); return { cap: `Total ${f(sum(p), 1)} in` + (vals(n).length ? ` · normal ${f(sum(n.filter((_, i) => ok(p[i]))), 1)} in` : ""),
+    cols: [yrL(months), col("Rain total", p, 2, " in"), col("Normal", n, 2, " in")], y: zeroTicks([...p, ...n], 1), ticks: yrT(months), marks: [bar("rain", p), { type: "normal", v: n }] }; });
+  const yearly = (k, src, dk, vk, name, u, ticks, cap, mark) => cell(`${k}-year`, src, h => { const v = byMonth(h[dk], h[vk], months, mean); return { cap: cap(v), cols: [yrL(months), col(name, v, 0, u)], y: ticks(v), ticks: yrT(months), marks: [mark(v)] }; });
+  const peakMonth = v => MON[+months[v.indexOf(max(v))]?.slice(5) - 1];
+  yearly("wind", "history", "d", "wind", "Average daily max", " mph", v => zeroTicks(v, 10), v => `Windiest month: ${peakMonth(v)}, ${f(max(v))} mph`, v => bar("wind", v));
+  yearly("hum", "history", "d", "hum", "Average humidity", "%", () => HUM, v => `Most humid month: ${peakMonth(v)}, ${f(max(v))}%`, v => lineM("hum", v, true));
+  yearly("aqi", "airHistory", "d", "v", "Average daily peak AQI", "", aqiTicks, v => `Worst month: ${peakMonth(v)}, average ${f(max(v))}`, v => bar("aqi", v));
+}
+
+function renderTop() {
+  const t = today(), m = +t.slice(5, 7), F = S.forecast.data, A = S.air.data;
+  const season = m === 12 || m <= 2 ? "Winter" : m <= 5 ? "Spring" : m <= 8 ? "Summer" : "Fall";
+  const sun = F ? ` · sun ${[F.daily.sunrise[0], F.daily.sunset[0]].map(x => { const [h, mi] = x.slice(11).split(":"); return `${h % 12 || 12}:${mi}`; }).join("–")}` : "";
+  $("season").textContent = `${wday(t)} ${dShort(t)} · ${season}${sun}`;
+  const stale = isStale("forecast");
+  $("updated").innerHTML = S.forecast.t ? `${stale ? '<span class="badge">⚠ stale</span>' : ""}Updated ${clock(S.forecast.t)}${stale ? "" : ", refreshes hourly"}` : S.forecast.fails ? "Forecast unavailable, will retry" : "Loading…";
+  if (F) { const n = F.now, d = F.daily;
+    tile("temp", f(n.temperature_2m, 0, "°"), `feels ${f(n.apparent_temperature, 0, "°")}`, WMO(n.weather_code));
+    tile("rain", f(d.precipitation_sum[0], 2), "in today", `${f(d.precipitation_probability_max[0], 0, "%")} chance of rain`);
+    tile("wind", f(n.wind_speed_10m), "mph from " + compass(n.wind_direction_10m), `Gusts ${f(n.wind_gusts_10m, 0, " mph")}`);
+    tile("hum", f(n.relative_humidity_2m), "%", `Dew point ${f(n.dew_point_2m, 0, "°")}`);
+  } else if (S.forecast.fails) ["temp", "rain", "wind", "hum"].forEach(k => tile(k, "–", "", "Unavailable"));
+  if (A) { tile("aqi", f(A.now.us_aqi), `PM2.5 ${f(A.now.pm2_5)}`, aqiCat(A.now.us_aqi)); $("now-aqi").title = `US AQI ${f(A.now.us_aqi)}\nPM2.5 ${f(A.now.pm2_5, 1)} µg/m³\nOzone ${f(A.now.ozone)} µg/m³\nModeled, not a monitor reading`; } else if (S.air.fails) tile("aqi", "–", "", "Unavailable");
+  const a = $("alerts"), D = S.alerts.data, good = D && !isStale("alerts"), names = good ? [...new Set(D.map(x => x.event))] : [];
+  a.className = good && D.length ? "on" : "muted";
+  a.textContent = !good ? (S.alerts.fails ? "Alerts unavailable: check weather.gov" : "Checking alerts…") : names.length ? `⚠ ${names[0]}${names.length > 1 ? ` +${names.length - 1}` : ""}` : "No active NWS alerts";
+  a.title = good ? D.map(x => x.headline || x.event).join("\n") : "";
+  const groups = new Map();
+  for (const k of Object.keys(SRC)) { if (SRC[k].when || !(S[k].t || S[k].fails)) continue;
+    const at = !S[k].t ? "not available" : (Date.now() - S[k].t > 12 * HOUR ? dShort(new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" }).format(S[k].t)) + " " : "") + clock(S[k].t);
+    groups.set(at, [...(groups.get(at) || []), SRC[k].label]); }
+  $("fresh").textContent = "Last fetched: " + [...groups].map(([t, l]) => `${l.join(", ")} (${t})`).join(" · ");
+}
+
+/* ---------- El Niño panel ---------- */
+const NAME = { nino: "El Niño", nina: "La Niña", neutral: "ENSO-neutral" };
+// Typical Central Texas tendencies, by phase: [Dec–May, Jun–Nov].
+const EFFECTS = {
+  nino: [["<b>Rain:</b> the southern storm track favors a wetter, cloudier winter and early spring.", "<b>Temperature:</b> days tend to run cooler; mild spells still happen.", "<b>Watch for:</b> flash flooding and fewer dry, high-fire days."],
+         ["<b>Summer:</b> little reliable effect on heat or rain here.", "<b>Fall:</b> leans wetter as winter nears.", "<b>Watch for:</b> fall flash floods; Atlantic hurricanes tend to be fewer."]],
+  nina: [["<b>Rain:</b> the storm track shifts north, favoring a drier winter and spring.", "<b>Temperature:</b> tends to run warmer, though hard freezes still happen.", "<b>Watch for:</b> growing drought and wildfire risk."],
+         ["<b>Summer:</b> little reliable effect on heat or rain here.", "<b>Fall:</b> leans warmer and drier.", "<b>Watch for:</b> drought; Atlantic hurricanes tend to be more frequent."]],
+  neutral: [["<b>Rain:</b> no steady push toward wet or dry.", "<b>Temperature:</b> no steady push toward warm or cool.", "<b>Watch for:</b> week-to-week weather patterns matter more."]] };
+EFFECTS.neutral[1] = EFFECTS.neutral[0];
+
+function currentPhase() {
+  for (const k of ["cpcSeason", "cpcMonth"]) { const d = S[k].data; if (d && d.phase && Date.now() - S[k].t < 45 * DAY) return { ...d, official: true }; }
+  const n = S.nino.data; if (!n) return null;
+  const v = mean(n.slice(-3).map(r => r[2]));
+  return { phase: phaseOf(v), strength: strengthOf(v), official: false, v, last: n.at(-1) };
+}
+function plotMsg(id, src) { const el = $(id); CHARTS.delete(el); delete el._hit; el.innerHTML = `<div class="msg">${S[src].fails ? "Unavailable, will retry" : "Loading…"}</div>`; }
+
+function renderEnso() {
+  const p = currentPhase(), st = $("enso-status"), q = $("enso-quote");
+  const cpcDone = S.cpcSeason.t || S.cpcSeason.fails;
+  if (p && (p.official || cpcDone)) {
+    const name = NAME[p.phase], label = p.strength ? `${p.strength[0].toUpperCase()}${p.strength.slice(1)} ${name}` : name;
+    st.innerHTML = `<i style="background:var(--${{ nino: "warm", nina: "cool", neutral: "mid" }[p.phase]})"></i><span>${esc(label)}</span>`;
+    if (p.official) { const t = p.quote.length > 175 ? p.quote.slice(0, 175).replace(/\s+\S*$/, "") + "…" : p.quote;
+      q.innerHTML = `“${esc(t)}” <a class="muted" href="https://www.cpc.ncep.noaa.gov/products/analysis_monitoring/enso_advisory/ensodisc.shtml">NOAA CPC${p.issued ? ", " + esc(p.issued) : ""}</a>`; q.title = p.quote;
+    } else q.innerHTML = `<span class="badge">Unofficial estimate</span>from the Niño 3.4 index (${signed(p.v)} °C over 3 months to ${MON[p.last[1] - 1]} ${p.last[0]}). <a href="https://www.cpc.ncep.noaa.gov/products/analysis_monitoring/enso_advisory/ensodisc.shtml">Official NOAA status</a>`;
+    const m = +today().slice(5, 7), half = m === 12 || m <= 5 ? 0 : 1;
+    $("enso-fx-title").textContent = `What ${name === "ENSO-neutral" ? "neutral" : name} means for Austin, ${half ? "Jun–Nov" : "Dec–May"}`;
+    $("enso-effects").innerHTML = EFFECTS[p.phase][half].map(x => `<li>${x}</li>`).join("");
+  } else if (cpcDone && S.nino.fails) { st.textContent = "Status unavailable"; q.innerHTML = `<a href="https://www.cpc.ncep.noaa.gov/products/analysis_monitoring/enso_advisory/ensodisc.shtml">Read the official NOAA status</a>`; }
+
+  const seasonName = s => { const i = SEASONS.indexOf(s.slice(0, 3)); return i < 0 ? s : `${MON[(i + 11) % 12]}–${MON[(i + 1) % 12]}${s.slice(3)}`; };
+  const band = p => { const c = [33, 40, 50, 60, 70, 80, 90, 100], i = c.indexOf(p); return i >= 0 && i < 7 ? `${c[i]}–${c[i + 1]}%` : `${f(p)}%`; }; // CPC maps publish contour bands
+  const odds = (src, name, words) => { const d = S[src].data;
+    if (!d) return `<div>${name}<b>${S[src].fails ? "Unavailable" : "Loading…"}</b></div>`;
+    const c = /above/i.test(d.cat) ? 0 : /below/i.test(d.cat) ? 1 : 2;
+    return `<div style="border-color:var(--${words[3][c]})">${name}, ${esc(seasonName(d.season))}<b>${words[c]}</b><span class="muted">${c === 2 ? "CPC sees no clear tilt" : `${band(d.prob)} chance; even is 33%`}</span></div>`; };
+  $("enso-local").innerHTML = odds("cpcRain", "Rain", ["Leans wetter", "Leans drier", "Equal chances", ["cool", "temp", "mid"]]) + odds("cpcTemp", "Temp", ["Leans warmer", "Leans cooler", "Equal chances", ["warm", "cool", "mid"]]);
+
+  const n = S.nino.data, o = S.cpcOutlook.data, recent = n ? n.slice(-24) : [];
+  const all = [...recent.map(r => r[2]), ...(o ? [...o.hi, ...o.lo] : []), -1, 1], y = niceTicks(min(all), max(all), 4); // shared scale
+  if (n) draw($("enso-history"), { n: 24, y, signed: true, left: 30, ticks: [0, 12, 23].map(i => ({ i, t: `${MON[recent[i][1] - 1]} ’${String(recent[i][0]).slice(2)}` })), label: "Niño 3.4 sea surface temperature anomaly, last 24 months",
+    marks: [{ type: "bar", v: recent.map(r => r[2]), colors: recent.map(r => `var(--${{ nino: "warm", nina: "cool", neutral: "mid" }[phaseOf(r[2])]})`) }],
+    tip: i => `<b>${MON[recent[i][1] - 1]} ${recent[i][0]}</b><br>${signed(recent[i][2])} °C from 1991–2020` }); else plotMsg("enso-history", "nino");
+  if (o) { const c = s => MON[SEASONS.indexOf(s)], k = o.seasons.length - 1;
+    draw($("enso-outlook"), { n: k + 1, y, signed: true, left: 30, ticks: [0, Math.round(k / 3), Math.round(2 * k / 3), k].map(i => ({ i, t: c(o.seasons[i]) })), label: "CPC outlook for Niño 3.4 anomaly",
+      marks: [{ type: "band", hi: o.hi, lo: o.lo, color: "var(--ink2)" }, { type: "line", v: o.mid, color: "var(--ink)" }],
+      tip: i => `<b>${o.seasons[i]}</b> (3 months around ${c(o.seasons[i])})<br>${signed(o.mid[i])} °C, range ${signed(o.lo[i])} to ${signed(o.hi[i])}` }); } else plotMsg("enso-outlook", "cpcOutlook");
+  renderWinters();
+}
+
+function winters() {
+  const n = new Map(S.nino.data.map(r => [`${r[0]}-${String(r[1]).padStart(2, "0")}`, r[2]])), c = S.climate.data, rain = new Map(c.m.map((m, i) => [m, c.v[2][i]]));
+  const out = [];
+  for (let y = 1950; y <= +today().slice(0, 4); y++) { const k = [`${y - 1}-12`, `${y}-01`, `${y}-02`];
+    if (k.every(m => ok(n.get(m)) && ok(rain.get(m)))) { const v = mean(k.map(m => n.get(m)));
+      out.push({ y, rain: sum(k.map(m => rain.get(m))), g: v >= 1.5 ? 0 : v >= .5 ? 1 : v > -.5 ? 2 : 3 }); } }
+  return out;
+}
+function renderWinters() {
+  const el = $("enso-winters"), cv = $("enso-caveat");
+  if (!S.nino.data || !S.climate.data) { plotMsg("enso-winters", S.nino.data ? "climate" : "nino"); cv.textContent = ""; return; }
+  const w = winters(), names = ["Strong El Niño", "Other El Niño", "Neutral", "La Niña"], colors = ["warm", "warm", "ink2", "cool"];
+  const W = el.clientWidth, H = el.clientHeight, L = 122, R = 76, B = 20, hi = Math.ceil(max(w.map(x => x.rain)) / 5) * 5, X = v => L + (W - L - R) * v / hi, rh = (H - B) / 4, g = [];
+  for (let v = 0; v <= hi; v += 5) g.push(`<line x1="${X(v)}" x2="${X(v)}" y1="0" y2="${H - B}" stroke="var(--grid)"/><text x="${X(v)}" y="${H - 3}" text-anchor="middle">${v}</text>`);
+  g.push(`<text x="${W}" y="${H - 3}" text-anchor="end">median</text>`);
+  names.forEach((t, i) => { const y = rh * (i + .5), a = w.filter(x => x.g === i), m = median(a.map(x => x.rain));
+    g.push(`<text x="0" y="${y + 5}">${t}</text>`);
+    for (const x of a) g.push(`<circle class="mark" data-tip="<b>Winter ${x.y - 1}–${String(x.y).slice(2)}</b><br>${f(x.rain, 1)} in, ${t}" cx="${X(x.rain)}" cy="${y}" r="4.5" fill="var(--${colors[i]})" fill-opacity=".6"/>`);
+    if (ok(m)) g.push(`<line x1="${X(m)}" x2="${X(m)}" y1="${y - rh * .42}" y2="${y + rh * .42}" stroke="var(--ink)" stroke-width="3"/><text class="strong" x="${W}" y="${y + 5}" text-anchor="end">${f(m, 1)} in</text>`); });
+  el.innerHTML = `<svg role="img" aria-label="Austin winter rain by ENSO phase since 1950">${g.join("")}</svg>`;
+  el._hit = e => e.target.dataset?.tip || "";
+  const s = w.filter(x => x.g === 0).sort((a, b) => a.rain - b.rain);
+  cv.textContent = s.length ? `A tilt in the odds, not a promise: ${s.length} strong El Niño winters ranged from ${f(s[0].rain, 1)} in (${s[0].y}) to ${f(s.at(-1).rain, 1)} in (${s.at(-1).y}).` : "";
+}
+
+/* ---------- start ---------- */
+function render() { renderTop(); renderGrid(); renderEnso(); }
+buildShell();
+for (const [k, n] of ROWS) for (const [c, t] of COLS) $(`${k}-${c}`).dataset.title = `${n}, ${t.toLowerCase()}`;
+Object.keys(SRC).forEach(readCache);
+render(); refresh();
+setInterval(() => { refresh(); renderTop(); }, 60e3);
+document.addEventListener("visibilitychange", refresh);
+addEventListener("online", () => { for (const s of Object.values(S)) s.retryAt = 0; refresh(); });
+// Redraw a chart whenever its box changes: window resize, or text above it loading later.
+const watcher = new ResizeObserver(es => es.forEach(({ target: t }) => t.id === "enso-winters" ? renderWinters() : CHARTS.get(t) && draw(t, CHARTS.get(t))));
+document.querySelectorAll(".plot").forEach(p => watcher.observe(p));
+document.addEventListener("pointermove", showTip);
+function openTable(el) {
+  const s = el && cellSpec[el.id]; if (!s) return;
+  $("tip").style.display = "none";
+  $("dlg").innerHTML = `<form method="dialog"><button>Close</button></form><h2>${esc(el.dataset.title)}</h2><table><tr>${s.cols.map(c => `<th>${esc(c.h)}</th>`).join("")}</tr>${s.rows().map(r => `<tr>${r.map(x => `<td>${esc(x)}</td>`).join("")}</tr>`).join("")}</table>`;
+  $("dlg").showModal();
+}
+$("grid").addEventListener("click", e => openTable(e.target.closest(".cell")));
+$("grid").addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openTable(e.target.closest(".cell")); } });
+</script>
+</body>
+</html>

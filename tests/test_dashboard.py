@@ -1,0 +1,324 @@
+import json
+
+import pytest
+
+from tests.routes import FIXTURES
+
+METRICS = ["temp", "rain", "wind", "hum", "aqi"]
+SPANS = ["day", "week", "month", "year"]
+CELLS = [f"{m}-{s}" for m in METRICS for s in SPANS]
+ENSO = ["enso-status", "enso-quote", "enso-history", "enso-outlook", "enso-local", "enso-effects", "enso-winters", "enso-caveat"]
+HOURLY = ["air", "alerts", "forecast"]
+DAILY = ["airHistory", "climate", "cpcOutlook", "cpcRain", "cpcSeason", "cpcTemp", "history", "nino", "normals", "station"]
+BLOCKS = ["place", "alerts", "sources", "fresh", *[f"now-{m}" for m in METRICS], *CELLS, *ENSO]
+
+# Every visible text run: its size, and whether it is cut off by the window or a clipping ancestor.
+TEXT_AUDIT = """() => {
+  const out = [], walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) {
+    const n = walk.currentNode, el = n.parentElement;
+    if (!n.data.trim() || el.closest('script,style,dialog,#tip')) continue;
+    const r = document.createRange(); r.selectNodeContents(n);
+    const b = r.getBoundingClientRect(); let cut = b.left < -1 || b.top < -1 || b.right > innerWidth + 1 || b.bottom > innerHeight + 1;
+    for (let p = el; p && p !== document.body; p = p.parentElement) {
+      const s = getComputedStyle(p); if (s.overflowX === 'visible' && s.overflowY === 'visible') continue;
+      const c = p.getBoundingClientRect();
+      // Line boxes are taller than glyphs, so allow a few pixels vertically.
+      if (b.left < c.left - 1 || b.right > c.right + 1 || b.top < c.top - 4 || b.bottom > c.bottom + 4) cut = true;
+    }
+    out.push({ text: n.data.trim(), px: parseFloat(getComputedStyle(el).fontSize), cut });
+  }
+  return out;
+}"""
+
+OVERLAPS = """() => {
+  const bad = [];
+  for (const svg of document.querySelectorAll('.plot svg')) {
+    const t = [...svg.querySelectorAll('text')].map(e => [e.textContent, e.getBoundingClientRect()]);
+    for (let i = 0; i < t.length; i++) for (let j = i + 1; j < t.length; j++) {
+      const a = t[i][1], b = t[j][1], x = Math.min(a.right, b.right) - Math.max(a.left, b.left), y = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+      if (x > 1 && y > 4) bad.push([svg.parentElement.id || svg.closest('.cell').id, t[i][0], t[j][0]]);
+    }
+  }
+  return bad;
+}"""
+
+
+def assert_separate(page):
+    """No two content blocks may overlap."""
+    blocks = [*CELLS, *[f"now-{m}" for m in METRICS], *ENSO, "enso-fx-title", "sources", "fresh"]
+    boxes = {f"#{b}": page.locator(f"#{b}").bounding_box() for b in blocks}
+    boxes.update({f"h3 {i}": h.bounding_box() for i, h in enumerate(page.locator("#enso h3").all())})
+    items = list(boxes.items())
+    for i, (a, p) in enumerate(items):
+        for b, q in items[i + 1:]:
+            x = min(p["x"] + p["width"], q["x"] + q["width"]) - max(p["x"], q["x"])
+            y = min(p["y"] + p["height"], q["y"] + q["height"]) - max(p["y"], q["y"])
+            assert x <= 1 or y <= 1, f"{a} overlaps {b}"
+
+
+def assert_layout(dash, height):
+    page = dash.page
+    assert page.evaluate("[document.documentElement.scrollWidth, document.documentElement.scrollHeight]") == [1920, height]
+    for block in BLOCKS:
+        item = page.locator(f"#{block}")
+        assert item.is_visible(), block
+        b = item.bounding_box()
+        assert b["x"] >= 0 and b["y"] >= 0 and b["x"] + b["width"] <= 1920 and b["y"] + b["height"] <= height, block
+    assert_separate(page)
+    spills = page.eval_on_selector_all("#place, .tile, .cap", "els => els.filter(e => e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1).map(e => e.innerText)")
+    assert spills == []
+    audit = page.evaluate(TEXT_AUDIT)
+    assert len(audit) > 200
+    assert [t for t in audit if t["px"] < 16] == []
+    assert [t["text"] for t in audit if t["cut"]] == []
+    assert page.evaluate(OVERLAPS) == []
+
+
+@pytest.mark.parametrize("scheme", ["light", "dark"])
+def test_everything_is_visible_on_a_1080p_screen(make_dashboard, artifacts, scheme):
+    dash = make_dashboard(scheme=scheme).open()
+    dash.page.screenshot(path=artifacts / f"dashboard-1080p-{scheme}.png")
+    assert_layout(dash, 1080)
+
+
+def test_fits_below_browser_toolbars(make_dashboard, artifacts):
+    dash = make_dashboard(height=940).open()
+    dash.page.screenshot(path=artifacts / "dashboard-940.png")
+    assert_layout(dash, 940)
+
+
+@pytest.mark.parametrize("width, height", [(1440, 900), (390, 844)])
+def test_smaller_screens_scroll_down_but_not_sideways(make_dashboard, artifacts, width, height):
+    dash = make_dashboard(width, height).open()
+    dash.page.screenshot(path=artifacts / f"dashboard-{width}.png", full_page=True)
+    assert dash.page.evaluate("document.documentElement.scrollWidth") == width
+    for block in BLOCKS:
+        assert dash.page.locator(f"#{block}").is_visible(), block
+    assert_separate(dash.page)
+    assert dash.page.evaluate(OVERLAPS) == []
+
+
+def test_current_values(dashboard):
+    dashboard.open()
+    sizes = dashboard.page.eval_on_selector_all(".tile .val", "els => els.map(e => parseFloat(getComputedStyle(e).fontSize))")
+    assert len(sizes) == 5 and min(sizes) >= 28
+    for metric, expected in {"temp": "54°", "rain": "0.00 in today", "wind": "5 mph from S", "hum": "45 %", "aqi": "43 PM2.5 17"}.items():
+        assert expected in dashboard.text(f"#now-{metric}")
+
+
+@pytest.mark.parametrize("cell", CELLS)
+def test_every_chart_has_plotted_marks(dashboard, cell):
+    if cell == "rain-day":  # the recorded day is dry, which must be stated rather than left blank
+        assert "No rain expected" in dashboard.open().text("#rain-day")
+        return
+    dashboard.open()
+    boxes = dashboard.page.eval_on_selector_all(f"#{cell} .mark", "els => els.map(e => { const b = e.getBoundingClientRect(); return b.width * b.height; })")
+    assert boxes and max(boxes) > 20
+
+
+def test_station_summary_matches_source_data(dashboard):
+    """Hand-check against the raw fixture, independent of the page's own parsing."""
+    rows = json.loads((FIXTURES / "station.json").read_text())["data"]
+    rain = sum(0 if r[3] == "T" else float(r[3]) for r in rows if r[3] != "M")
+    dashboard.open()
+    assert f"Total {rain:.2f} in" in dashboard.text("#rain-month")
+    months = json.loads((FIXTURES / "climate.json").read_text())["data"][-12:]
+    total = sum(0 if r[3] == "T" else float(r[3]) for r in months if r[3] != "M")
+    shown = float(dashboard.text("#rain-year").split()[1])
+    assert shown == pytest.approx(total, abs=0.051)  # one decimal shown; exact ties may round either way
+
+
+def test_tooltip_and_table(dashboard):
+    page = dashboard.open().page
+    page.locator("#temp-year .plot").hover()
+    assert "Avg high" in dashboard.text("#tip")
+    page.locator("#rain-year").click()
+    assert page.locator("dialog tr").count() == 13
+    page.keyboard.press("Escape")
+    page.locator("#hum-week").press("Enter")
+    assert page.locator("dialog tr").count() == 8
+
+
+def test_first_load_fetches_each_source_once(dashboard):
+    assert sorted(dashboard.open().calls) == sorted(HOURLY + DAILY)
+
+
+def test_reload_within_the_hour_uses_the_cache(dashboard):
+    dashboard.open().calls.clear()
+    dashboard.page.reload()
+    dashboard.settle()
+    assert dashboard.calls == []
+    assert "54°" in dashboard.text("#now-temp")
+
+
+def test_hourly_and_daily_refresh(dashboard):
+    dashboard.open().calls.clear()
+    dashboard.page.clock.fast_forward("55:00")
+    dashboard.settle()
+    assert dashboard.calls == []
+    dashboard.page.clock.fast_forward("10:00")  # 65 min: past the hour plus up to 3 min of jitter
+    dashboard.settle()
+    assert sorted(dashboard.calls) == HOURLY
+    dashboard.calls.clear()
+    dashboard.page.clock.fast_forward("24:00:00")
+    dashboard.settle()
+    assert sorted(dashboard.calls) == sorted(HOURLY + DAILY)
+
+
+def test_hidden_tab_waits(dashboard):
+    dashboard.open().calls.clear()
+    hide = "v => { Object.defineProperty(document, 'hidden', { value: v, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }"
+    dashboard.page.evaluate(hide, True)
+    dashboard.page.clock.fast_forward("03:00:00")
+    dashboard.settle()
+    assert dashboard.calls == []
+    dashboard.page.evaluate(hide, False)
+    dashboard.settle()
+    assert sorted(dashboard.calls) == HOURLY
+
+
+def test_enso_status_from_cpc(dashboard):
+    dashboard.open()
+    assert dashboard.text("#enso-status") == "Very strong El Niño"
+    quote = dashboard.text("#enso-quote")
+    assert "A very strong El Nino event continues" in quote and "NOAA CPC, Dec 17 2026" in quote
+    assert "Unofficial" not in quote
+    local = dashboard.text("#enso-local")
+    assert "Jan–Mar 2027" in local and "Leans wetter" in local and "33–40% chance" in local and "Equal chances" in local
+    caveat = dashboard.text("#enso-caveat")
+    assert "7 strong El Niño winters" in caveat and "4.5 in (2016)" in caveat and "24.5 in (1992)" in caveat
+
+
+@pytest.mark.parametrize("fixture, status, effect", [
+    ("pmd90_nina.txt", "Weak La Niña", "drier winter"),
+    ("pmd90_neutral.txt", "ENSO-neutral", "no steady push"),
+])
+def test_other_phases(dashboard, fixture, status, effect):
+    dashboard.override_text("cpcSeason", fixture)
+    dashboard.open()
+    assert dashboard.text("#enso-status") == status
+    assert effect in dashboard.text("#enso-effects")
+    assert_layout(dashboard, 1080)
+
+
+def test_unreadable_text_uses_cpc_monthly(dashboard):
+    dashboard.override_text("cpcSeason", "pmd90_unreadable.txt")
+    dashboard.open()
+    assert dashboard.calls.count("cpcMonth") == 1
+    assert "El Niño" in dashboard.text("#enso-status")
+    assert "Unofficial" not in dashboard.text("#enso-quote")
+
+
+@pytest.mark.parametrize("failure", ["unreadable", "down"])
+def test_index_fallback_is_marked_unofficial(dashboard, failure):
+    for name in ("cpcSeason", "cpcMonth"):
+        if failure == "down":
+            dashboard.overrides[name] = 503
+        else:
+            dashboard.override_text(name, "pmd90_unreadable.txt")
+    dashboard.open()
+    assert dashboard.text("#enso-status") == "Very strong El Niño"
+    assert "Unofficial estimate" in dashboard.text("#enso-quote")
+
+
+def test_status_never_blank_when_all_enso_sources_fail(dashboard):
+    dashboard.overrides.update(cpcSeason=503, cpcMonth=503, nino=503)
+    dashboard.open()
+    assert dashboard.text("#enso-status") == "Status unavailable"
+    assert dashboard.page.locator("#enso-quote a").count() == 1
+
+
+def test_alerts(dashboard):
+    dashboard.overrides["alerts"] = (FIXTURES / "alerts_active.json").read_text()
+    dashboard.open()
+    assert dashboard.text("#alerts") == "⚠ Flash Flood Warning +1"  # the fixture lists the milder alert first
+    assert_layout(dashboard, 1080)
+
+
+def load(name):
+    return json.loads((FIXTURES / f"{name}.json").read_text())
+
+
+@pytest.mark.parametrize("height", [1080, 940])
+@pytest.mark.parametrize("aqi, label", [(140, "Unhealthy for some"), (260, "Very unhealthy")])
+def test_extreme_weather_still_fits(make_dashboard, artifacts, height, aqi, label):
+    """Longest realistic text in every slot: severe storms, record heat, bad air, many alerts."""
+    forecast, air = load("forecast"), load("air")
+    forecast["current"].update(temperature_2m=109.6, apparent_temperature=117.8, weather_code=95, wind_speed_10m=48.2,
+                               wind_gusts_10m=81.4, wind_direction_10m=225, relative_humidity_2m=100, dew_point_2m=79.6)
+    daily, hourly = forecast["daily"], forecast["hourly"]
+    daily["temperature_2m_max"] = [108.4, 109.6, 110.2, 107.1, 106.3, 105.0, 104.2]
+    daily["temperature_2m_min"] = [80.1] * 7
+    daily["precipitation_sum"] = [10.25, 4.5, 0, 1.25, 0, 0, 12.5]
+    daily["precipitation_probability_max"] = [100] * 7
+    daily["wind_speed_10m_max"], daily["wind_gusts_10m_max"] = [48.2] * 7, [81.4] * 7
+    hourly["temperature_2m"] = [80 + i % 24 for i in range(168)]
+    hourly["precipitation"], hourly["precipitation_probability"] = [0.43] * 168, [100] * 168
+    hourly["wind_gusts_10m"] = [81.4] * 168
+    air["current"].update(us_aqi=aqi, pm2_5=188.4, ozone=210)
+    air["hourly"]["us_aqi"] = [None if v is None else aqi for v in air["hourly"]["us_aqi"]]
+    events = ["Severe Thunderstorm Warning", "Flash Flood Warning", "Flood Watch", "Extreme Heat Warning"]
+    dash = make_dashboard(height=height)
+    dash.overrides.update(forecast=json.dumps(forecast), air=json.dumps(air),
+                          alerts=json.dumps({"features": [{"properties": {"event": e, "headline": e}} for e in events]}))
+    dash.open()
+    dash.page.screenshot(path=artifacts / f"extreme-{height}-aqi{aqi}.png")
+    assert label in dash.text("#now-aqi") and "Thunderstorm" in dash.text("#now-temp")
+    assert dash.text("#alerts").startswith("⚠ Severe Thunderstorm Warning")
+    assert "Extreme Heat Warning" in dash.page.locator("#alerts").get_attribute("title")
+    assert_layout(dash, height)
+
+
+def test_failed_alerts_do_not_claim_all_clear(dashboard):
+    dashboard.overrides["alerts"] = 500
+    assert "unavailable" in dashboard.open().text("#alerts")
+
+
+def test_one_failed_source_leaves_the_rest_working_and_backs_off(dashboard):
+    dashboard.overrides["history"] = 429
+    dashboard.open()
+    for cell in CELLS:
+        failed = cell in ("wind-month", "wind-year", "hum-month", "hum-year")
+        assert ("Unavailable" in dashboard.text(f"#{cell}")) == failed, cell
+    dashboard.page.clock.fast_forward("02:00")  # quick first retry, then a 5 minute wait
+    dashboard.settle()
+    assert dashboard.calls.count("history") == 2
+    dashboard.page.clock.fast_forward("04:00")
+    dashboard.settle()
+    assert dashboard.calls.count("history") == 2
+    del dashboard.overrides["history"]
+    dashboard.page.clock.fast_forward("02:00")
+    dashboard.settle()
+    assert dashboard.calls.count("history") == 3
+    assert "Windiest" in dashboard.text("#wind-month")
+
+
+def test_old_data_is_kept_and_marked_stale(dashboard):
+    dashboard.open()
+    dashboard.overrides["forecast"] = 500
+    dashboard.page.clock.fast_forward("02:00:00")
+    dashboard.settle()
+    assert "stale" in dashboard.text("#temp-day") and "High" in dashboard.text("#temp-day")
+    assert "stale" in dashboard.text("#updated")
+    assert "stale" not in dashboard.text("#temp-month")
+    dashboard.overrides["air"] = 500
+    dashboard.page.clock.fast_forward("02:00:00")
+    dashboard.settle()
+    assert_layout(dashboard, 1080)
+
+
+def test_layout_holds_when_every_source_is_stale(dashboard):
+    dashboard.open()
+    dashboard.overrides.update({name: 500 for name in [*HOURLY, *DAILY, "cpcMonth"]})
+    dashboard.page.clock.fast_forward("48:00:00")
+    dashboard.settle()
+    assert all("stale" in dashboard.text(f"#{cell}") for cell in CELLS)
+    assert dashboard.text("#enso-status") == "Very strong El Niño"
+    assert_layout(dashboard, 1080)
+
+
+def test_text_from_apis_is_escaped(dashboard):
+    dashboard.overrides["cpcRain"] = json.dumps({"features": [{"attributes": {"valid_seas": "<img src=x onerror=boom()>", "prob": 33, "cat": "Above"}}]})
+    dashboard.open()
+    assert dashboard.page.locator("#enso-local img").count() == 0

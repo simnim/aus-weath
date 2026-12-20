@@ -1,0 +1,14 @@
+[project]
+name = "aus-weath"
+version = "0.1.0"
+description = "One-page weather, climate and El Niño dashboard for Austin 78745"
+requires-python = ">=3.10"
+
+[dependency-groups]
+dev = ["playwright", "pytest"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
