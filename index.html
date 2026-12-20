@@ -84,7 +84,7 @@ dialog button { font:inherit; padding:4px 14px; float:right; }
 
 /* Below 1080p-class widths: stack the panels and let the page scroll. */
 @media (max-width:1700px) {
-  body { height:auto; min-height:0; min-width:0; grid-template:"top" auto "enso" auto "grid" auto "foot" auto / minmax(0,1fr); }
+  body { height:auto; min-height:0; min-width:0; grid-template:"top" auto "grid" auto "enso" auto "foot" auto / minmax(0,1fr); }
   #top { grid-template-columns:repeat(5,minmax(0,1fr)); }
   #place { grid-column:1/-1; }
   #grid { grid-template-rows:auto repeat(5,175px); }

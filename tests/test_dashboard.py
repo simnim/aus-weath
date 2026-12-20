@@ -95,6 +95,13 @@ def test_smaller_screens_scroll_down_but_not_sideways(make_dashboard, artifacts,
     assert dash.page.evaluate("document.documentElement.scrollWidth") == width
     for block in BLOCKS:
         assert dash.page.locator(f"#{block}").is_visible(), block
+    # El Niño comes after the Pollution charts and before the footer.
+    box = lambda sel: dash.page.locator(sel).bounding_box()
+    enso = box("#enso")
+    for span in SPANS:
+        cell = box(f"#aqi-{span}")
+        assert cell["y"] + cell["height"] <= enso["y"], span
+    assert enso["y"] + enso["height"] <= box("#foot")["y"]
     assert_separate(dash.page)
     assert dash.page.evaluate(OVERLAPS) == []
 
