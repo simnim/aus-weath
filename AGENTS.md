@@ -12,6 +12,7 @@ One-page Austin 78745 weather dashboard. See `README.md` for sources and tradeof
 - `index.html`: the whole app. `SRC` defines each API's URL, cache lifetime and reducer.
 - `serve.py`: local server, standard library only.
 - `tests/routes.py`: maps API URLs to fixtures. Update it when adding a source.
+- `.github/workflows/pages.yml`: runs the tests, then deploys only `index.html` to GitHub Pages.
 
 ## Rules
 

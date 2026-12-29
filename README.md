@@ -108,6 +108,14 @@ Tests never call live APIs. Every external request gets a recorded response from
 
 `uv run python tests/capture_fixtures.py` re-records the main fixtures from the live APIs and saves `artifacts/live-1080p.png`. Tests that check specific values then need updating.
 
-## Publishing on GitHub Pages later
+## Publishing on GitHub Pages
 
-Not set up yet. `index.html` is at the repo root, so it should only need **Settings → Pages → Deploy from a branch → main, / (root)**. Pages would then also serve the other files in the repo.
+`.github/workflows/pages.yml` runs on every push to `main` (or by hand from the Actions tab). It runs the tests, then publishes only `index.html`. A failing test stops the deploy, and tests, fixtures and `serve.py` are never served. Screenshots from the CI run are attached to it as the `screenshots` artifact.
+
+One-time setup:
+
+1. Push the repo to GitHub. Pages is free for public repos on the Free plan.
+2. **Settings → Pages → Build and deployment → Source: GitHub Actions.**
+3. Push to `main`. The page appears at `https://<user>.github.io/<repo>/`.
+
+Open-Meteo's non-commercial terms still apply to the public page, and its attribution must stay.
