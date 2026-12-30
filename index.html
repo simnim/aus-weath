@@ -318,8 +318,9 @@ const SRC = {
     reduce: j => ({ d: j.data.map(r => r[0]), v: [1, 2, 3, 4, 5, 6].map(c => j.data.map(r => acisNum(r[c]))) }) },
   climate: { label: "Station months", ttl: DAY,
     url: () => acis({ sdate: "1949-12", edate: addMonths(today().slice(0, 7), -1),
-      elems: [mly("maxt", "mean", { maxmissing: 3 }), mly("mint", "mean", { maxmissing: 3 }), mly("pcpn", "sum", { maxmissing: 3 })] }),
-    reduce: j => ({ m: j.data.map(r => r[0]), v: [1, 2, 3].map(c => j.data.map(r => acisNum(r[c]))) }) },
+      elems: [mly("maxt", "mean", { maxmissing: 3 }), mly("mint", "mean", { maxmissing: 3 }), mly("pcpn", "sum", { maxmissing: 3 }),
+        mly("maxt", "max", { maxmissing: 3 }), mly("mint", "min", { maxmissing: 3 })] }),
+    reduce: j => ({ m: j.data.map(r => r[0]), v: [1, 2, 3, 4, 5].map(c => j.data.map(r => acisNum(r[c]))) }) },
   normals: { label: "Normals", ttl: DAY,
     url: () => acis({ sdate: yearStart().slice(0, 7), edate: addMonths(today().slice(0, 7), -1),
       elems: [mly("maxt", "mean", { normal: "1" }), mly("mint", "mean", { normal: "1" }), mly("pcpn", "sum", { normal: "1" })] }),
@@ -341,7 +342,7 @@ const SRC = {
 };
 
 /* ---------- fetch, cache, schedule ---------- */
-const CACHE = "atx78745:v2:";
+const CACHE = "atx78745:v3:";
 const JITTER = Math.random() * 3 * 60e3; // spread hourly refreshes between visitors
 const S = Object.fromEntries(Object.keys(SRC).map(k => [k, { t: 0, data: null, fails: 0, retryAt: 0, busy: false }]));
 function readCache(k) {
@@ -458,7 +459,7 @@ function cell(id, src, make) {
   cap.innerHTML = (stale ? `<span class="badge">⚠ stale</span>` : "") + esc(spec.cap);
   const fmt = (c, i) => c.s ? c.v[i] : f(c.v[i], c.d ?? 0, c.u ?? "");
   spec.n = spec.cols[0].v.length; spec.label = `${el.dataset.title}: ${spec.cap}`;
-  spec.tip = i => `<b>${esc(spec.cols[0].v[i])}</b><br>` + spec.cols.slice(1).map(c => `${esc(c.h)}: ${esc(fmt(c, i))}`).join("<br>");
+  spec.tip = i => `<b>${esc(spec.cols[0].v[i])}</b><br>` + spec.cols.slice(1).map(c => `${esc(c.h)}: ${esc(fmt(c, i))}`).join("<br>") + `<br><span class="muted">Click for more details</span>`;
   spec.rows = () => spec.cols[0].v.map((_, i) => [spec.cols[0].v[i], ...spec.cols.slice(1).map(c => fmt(c, i))]);
   cellSpec[id] = spec; draw(plot, spec);
 }
@@ -536,7 +537,7 @@ function renderGrid() {
   const N = S.normals.data;
   cell("temp-year", "climate", c => { const hi = pick(c, 0), lo = pick(c, 1), nh = pick(N, 0), nl = pick(N, 1), diff = mean(hi.map((h, i) => ok(h) && ok(nh[i]) && ok(lo[i]) ? (h + lo[i] - nh[i] - nl[i]) / 2 : null));
     return { cap: ok(diff) ? `${f(Math.abs(diff), 1)}° ${diff < 0 ? "cooler" : "warmer"} than normal` : "Normals unavailable",
-      cols: [yrL(months), col("Avg high", hi, 1, "°F"), col("Avg low", lo, 1, "°F"), col("Normal high", nh, 1, "°F"), col("Normal low", nl, 1, "°F")], cold: 32, y: rangeTicks([...hi, ...lo, ...nh, ...nl]), ticks: yrT(months),
+      cols: [yrL(months), col("Highest", pick(c, 3), 0, "°F"), col("Avg high", hi, 1, "°F"), col("Avg low", lo, 1, "°F"), col("Lowest", pick(c, 4), 0, "°F"), col("Normal high", nh, 1, "°F"), col("Normal low", nl, 1, "°F")], cold: 32, y: rangeTicks([...hi, ...lo, ...nh, ...nl]), ticks: yrT(months),
       marks: [{ type: "range", lo, hi, color: "var(--temp)" }, { type: "normal", v: nh }, { type: "normal", v: nl }] }; });
   cell("rain-year", "climate", c => { const p = pick(c, 2), n = pick(N, 2); return { cap: `Total ${f(sum(p), 1)} in` + (vals(n).length ? ` · normal ${f(sum(n.filter((_, i) => ok(p[i]))), 1)} in` : ""),
     cols: [yrL(months), col("Rain total", p, 2, " in"), col("Normal", n, 2, " in")], y: zeroTicks([...p, ...n], 1), ticks: yrT(months), marks: [bar("rain", p), { type: "normal", v: n }] }; });

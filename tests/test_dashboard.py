@@ -313,6 +313,26 @@ def test_tooltip_and_table(dashboard):
     assert page.locator("dialog tr").count() == 8
 
 
+def test_chart_tooltips_say_click_for_details(dashboard):
+    page = dashboard.open().page
+    for cell in page.locator("#grid .cell").all():
+        cell.locator(".plot").hover()
+        assert dashboard.text("#tip").endswith("Click for more details")
+    page.locator("#enso-history").hover()
+    assert "Click" not in dashboard.text("#tip")  # this chart has no table
+
+
+def test_year_temperature_shows_monthly_extremes(dashboard):
+    page = dashboard.open().page
+    page.locator("#temp-year .plot").hover()
+    assert all(n in dashboard.text("#tip") for n in ["Highest: ", "Lowest: "])
+    page.locator("#temp-year").click()
+    rows = [r.locator("th,td").all_inner_texts() for r in page.locator("dialog tr").all()]
+    high, low = rows[0].index("Highest"), rows[0].index("Lowest")
+    months = json.loads((FIXTURES / "climate.json").read_text())["data"][-12:]
+    assert [(r[high], r[low]) for r in rows[1:]] == [(f"{m[4]}°F", f"{m[5]}°F") for m in months]
+
+
 def test_first_load_fetches_each_source_once(dashboard):
     assert sorted(dashboard.open().calls) == sorted(HOURLY + DAILY)
 

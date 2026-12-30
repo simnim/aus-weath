@@ -14,7 +14,7 @@ python3 serve.py --port 0    # pick a free port
 
 `serve.py` needs Python 3.10+ and nothing else. Stop it with Ctrl+C.
 
-**Outputs:** the terminal prints the dashboard address and one log line per page request. The result is the web page; no files are written. The browser keeps recent API data in `localStorage` (keys starting `atx78745:v2:`). Clear site data to force a full reload.
+**Outputs:** the terminal prints the dashboard address and one log line per page request. The result is the web page; no files are written. The browser keeps recent API data in `localStorage` (keys starting `atx78745:v3:`). Clear site data to force a full reload.
 
 ### Reading the page
 
