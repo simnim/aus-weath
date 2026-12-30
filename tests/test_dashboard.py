@@ -273,7 +273,7 @@ def test_y_axes_are_detailed(make_dashboard, height):
         steps = [b - a for a, b in zip(labels, labels[1:])]
         # On short screens, axes of 0 to 0.1 inch and 0 to 10 mph only have room for a label in the middle.
         assert len(labels) >= (3 if height == 940 and name in ("rain-day", "rain-week", "wind-day") else 4), (name, labels)
-        if name.startswith("temp") or (name.startswith("wind") and labels[-1] > 10):
+        if name.startswith(("temp", "hum")) or (name.startswith("wind") and labels[-1] > 10):
             assert all(v % 5 == 0 for v in labels), (name, labels)
         assert steps[0] > 0 and all(s == pytest.approx(steps[0]) for s in steps), (name, labels)
         assert axis["ticks"] == 2 * len(labels) - 1, name  # one per label and one halfway between
@@ -427,6 +427,7 @@ def test_extreme_weather_still_fits(make_dashboard, artifacts, height, aqi, labe
     daily["precipitation_probability_max"] = [100] * 7
     daily["wind_speed_10m_max"], daily["wind_gusts_10m_max"] = [48.2] * 7, [81.4] * 7
     hourly["temperature_2m"] = [80 + i % 24 for i in range(168)]
+    hourly["dew_point_2m"], daily["dew_point_2m_mean"] = [79.6] * 168, [79.6] * 7
     hourly["precipitation"], hourly["precipitation_probability"] = [0.43] * 168, [100] * 168
     hourly["wind_gusts_10m"] = [81.4] * 168
     air["current"].update(us_aqi=aqi, pm2_5=188.4, ozone=210)
@@ -543,6 +544,58 @@ def test_no_freezing_tint_in_warm_weather(dashboard):
     dashboard.open()
     assert dashboard.page.locator("#temp-day .cold, #temp-week .cold").count() == 0
     assert dashboard.page.locator("#temp-day .mark").get_attribute("stroke") == "var(--temp)"
+
+
+def test_history_asks_for_fahrenheit(dashboard):
+    assert "temperature_unit=fahrenheit" in dashboard.open().page.evaluate("SRC.history.url()")
+
+
+@pytest.mark.parametrize("cell", [f"hum-{s}" for s in SPANS])
+def test_dew_point_in_tooltip_and_table(dashboard, cell):
+    page = dashboard.open().page
+    page.locator(f"#{cell} .plot").hover()
+    assert all(n in dashboard.text("#tip").lower() for n in ["humidity: ", "dew point: "])
+    page.locator(f"#{cell}").click()
+    first = page.locator("dialog tr").nth(1).locator("td").all_inner_texts()
+    assert len(first) == 3 and first[1].endswith("%") and first[2].endswith("°F")
+
+
+def test_humidity_row_plots_humidity_and_dew_point(dashboard):
+    page = dashboard.open().page
+    for span in SPANS:
+        strokes = page.eval_on_selector_all(f"#hum-{span} .mark", "els => els.map(e => e.getAttribute('stroke'))")
+        assert strokes == ["var(--dew)", "var(--hum)"], span
+    daily = load("history")["daily"]
+    hum, dew = (sum(daily[k][-30:]) / 30 for k in ("relative_humidity_2m_mean", "dew_point_2m_mean"))
+    assert dashboard.text("#hum-month .cap") == f"Average {hum:.0f}% · dew point {dew:.0f}°"
+
+
+@pytest.mark.parametrize("height", [1080, 940])
+def test_dew_point_has_its_own_labels_on_the_right(make_dashboard, height):
+    page = make_dashboard(height=height).open().page
+    for span in SPANS:
+        left, right = (page.locator(f"#hum-{span} {c}") for c in (".ylab", ".yright"))
+        assert right.all_text_contents() == [f"{t}°" for t in left.all_text_contents()], span
+        plot, label = page.locator(f"#hum-{span} .plot").bounding_box(), right.last.bounding_box()
+        assert plot["x"] + plot["width"] / 2 < label["x"] and label["x"] + label["width"] <= plot["x"] + plot["width"], span
+    assert page.locator(".yright").count() == page.locator("[id^=hum-] .yright").count()
+
+
+def test_dew_point_below_zero_stays_in_the_plot(dashboard):
+    forecast = load("forecast")
+    forecast["hourly"]["dew_point_2m"] = [-6.0] * 168
+    dashboard.overrides["forecast"] = json.dumps(forecast)
+    page = dashboard.open().page
+    assert page.locator("#hum-day .ylab").first.text_content().startswith("-")
+    assert_layout(dashboard, 1080)
+
+
+@pytest.mark.parametrize("height", [1080, 940])
+def test_row_headings_fit_their_rows(make_dashboard, height):
+    page = make_dashboard(height=height).open().page
+    for i, metric in enumerate(["temp", "rain", "hum", "wind", "aqi"]):
+        head, cell = page.locator(".rowhead").nth(i).bounding_box(), page.locator(f"#{metric}-day").bounding_box()
+        assert head["y"] >= cell["y"] - 1 and head["y"] + head["height"] <= cell["y"] + cell["height"] + 1, metric
 
 
 def test_failed_alerts_do_not_claim_all_clear(dashboard):
