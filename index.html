@@ -11,7 +11,8 @@
   --plane:#f9f9f9; --surface:#ffffff; --ink:#191919; --ink2:#666666;
   --grid:#e7e7e7; --axis:#c2c2c2; --ring:rgba(11,11,11,.10);
   --temp:#f47230; --rain:#257de0; --wind:#00b894; --hum:#6a4ce2; --aqi:#ee7fac;
-  --warm:#dc3c3d; --cool:#257de0; --mid:#c2c2c2; --alert:#fbb315; --glow:#f3c64e;
+  --warm:#dc3c3d; --cool:#257de0; --cold:#58aaf2; --mid:#c2c2c2; --alert:#fbb315; --glow:#f3c64e;
+  --night:#26336b; --twilight:#df8a5c;
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -19,27 +20,31 @@
     --plane:#0b0b0b; --surface:#191919; --ink:#efefef; --ink2:#9c9c9c;
     --grid:#303030; --axis:#474747; --ring:rgba(255,255,255,.10);
     --temp:#e76624; --rain:#338ced; --wind:#00a888; --hum:#9887ef; --aqi:#e24d8b;
-    --warm:#eb6263; --cool:#338ced; --mid:#5c5c5c;
+    --warm:#eb6263; --cool:#338ced; --cold:#7cc2ff; --mid:#5c5c5c;
+    --night:#34458c; --twilight:#d27c50;
   }
 }
 * { box-sizing:border-box; margin:0; }
 html { font:16px/1.3 system-ui,-apple-system,"Segoe UI",sans-serif; }
 body { background:var(--plane); color:var(--ink); height:100vh; min-height:900px; min-width:1280px;
   padding:10px 14px 8px; display:grid; gap:8px 12px;
-  grid-template:"top enso" 104px "sky enso" auto "grid enso" minmax(0,1fr) "foot foot" auto / minmax(0,1fr) 480px; }
+  grid-template:"top enso" auto "sky enso" auto "grid enso" minmax(0,1fr) "foot foot" auto / minmax(0,1fr) 480px; }
 a { color:inherit; }
 .muted { color:var(--ink2); }
 .nb { white-space:nowrap; }
 .card { background:var(--surface); border-radius:8px; box-shadow:0 0 0 1px var(--ring); }
 
-#top { grid-area:top; display:grid; grid-template-columns:346px repeat(5,minmax(0,1fr)); gap:8px; }
-#place { padding:2px 4px; }
+#top { grid-area:top; display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:6px 8px; }
+#place { grid-column:1/-1; padding:0 4px; display:flex; flex-wrap:wrap; align-items:baseline; gap:0 18px; }
+#ahead { margin-left:auto; }
 h1 { font-size:26px; line-height:1.15; }
 #alerts { font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 #alerts.on { background:var(--alert); color:#0b0b0b; border-radius:4px; padding:0 6px; }
 .tile { padding:7px 8px; white-space:nowrap; overflow:hidden; }
 .tile .val { font-size:36px; font-weight:600; line-height:1.15; }
 .tile .val small { font-size:16px; font-weight:500; color:var(--ink2); }
+.tile .lbl { display:flex; flex-wrap:wrap; justify-content:space-between; gap:0 8px; }
+.tile .extra { color:var(--ink2); }
 .tile .sub { color:var(--ink2); overflow:hidden; text-overflow:ellipsis; }
 .sw { display:inline-block; width:12px; height:12px; border-radius:3px; margin-right:6px; }
 
@@ -47,8 +52,14 @@ h1 { font-size:26px; line-height:1.15; }
 #sky-sun { flex:1 1 0; max-width:800px; min-width:0; }
 #sky-moon { flex:none; display:flex; align-items:center; gap:6px; }
 #sky-moon svg { width:36px; height:36px; flex:none; }
-#sky-bar { position:relative; height:10px; margin:6px 0 4px; border-radius:3px; }
-#sky-bar i { position:absolute; top:-3px; width:4px; height:16px; margin-left:-2px; border-radius:2px; background:var(--ink); box-shadow:0 0 0 1px var(--surface); }
+#sky-bar { position:relative; height:20px; margin:3px 0 2px; border-radius:3px; line-height:20px; color:#fff; }
+#sky-bar b { position:absolute; bottom:0; width:1px; height:4px; margin-left:-.5px; background:currentColor; opacity:.75; }
+#sky-bar b.noon { width:2px; margin-left:-1px; opacity:1; }
+#sky-bar .lit { color:#191919; }
+#sky-bar span { position:absolute; top:-1px; left:4px; text-shadow:0 0 3px var(--night),0 0 3px var(--night); }
+#sky-bar span.lit { text-shadow:none; transform:translateX(-50%); }
+#sky-bar span:last-of-type { left:auto; right:4px; }
+#sky-bar i { position:absolute; top:-2px; width:4px; height:24px; margin-left:-2px; border-radius:2px; background:#fff; box-shadow:0 0 0 1.5px #191919; }
 
 #grid { grid-area:grid; display:grid; gap:6px 8px;
   grid-template:auto repeat(5,minmax(0,1fr)) / 126px repeat(4,minmax(0,1fr)); }
@@ -93,8 +104,6 @@ dialog button { font:inherit; padding:4px 14px; float:right; }
 /* Below 1080p-class widths: stack the panels and let the page scroll. */
 @media (max-width:1700px) {
   body { height:auto; min-height:0; min-width:0; grid-template:"top" auto "sky" auto "grid" auto "enso" auto "foot" auto / minmax(0,1fr); }
-  #top { grid-template-columns:repeat(5,minmax(0,1fr)); }
-  #place { grid-column:1/-1; }
   #grid { grid-template-rows:auto repeat(5,175px); }
   #enso-pair, #enso .mini { flex:none !important; min-height:auto; }
   #enso-pair .plot { flex:none; height:170px; }
@@ -110,7 +119,7 @@ dialog button { font:inherit; padding:4px 14px; float:right; }
   .cell { height:195px; }
   .cell::before { content:attr(data-title); font-weight:600; }
 }
-@media (max-width:520px) { #enso-pair, #enso-local { grid-template-columns:1fr; } .tile .sub, .cap, #alerts { white-space:normal; } #enso-status { font-size:30px; } }
+@media (max-width:520px) { #enso-pair, #enso-local { grid-template-columns:1fr; } .tile .sub, .cap, #alerts { white-space:normal; } #ahead { margin-left:0; } #enso-status { font-size:30px; } }
 </style>
 </head>
 <body>
@@ -120,6 +129,7 @@ dialog button { font:inherit; padding:4px 14px; float:right; }
     <div id="season" class="muted"></div>
     <div id="updated" class="muted">Loading…</div>
     <div id="alerts" class="muted">Checking alerts…</div>
+    <div id="ahead"></div>
   </div>
 </header>
 <section id="sky" class="card" aria-label="Sun and moon"><div id="sky-sun"></div><div id="sky-moon"></div></section>
@@ -362,24 +372,35 @@ async function refresh() {
 
 /* ---------- charts ---------- */
 const CHARTS = new Map(); // plot element -> spec, kept for resize and tooltips
-function niceTicks(lo, hi, n = 3) {
-  const raw = (hi - lo) / n || 1, p = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 2.5, 4, 5, 10].map(x => x * p).find(x => x >= raw - 1e-9);
-  const out = []; for (let v = Math.floor(lo / step + 1e-9) * step; v < hi + step - 1e-9; v += step) out.push(+v.toFixed(6)); return out;
+/** Axis values that cover lo to hi with the smallest step giving at most `fit` intervals. */
+const STEPS = [.01, .02, .05, .1, .2, .25, .5, 1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000]; // all exact at 2 decimals
+function axis(lo, hi, fit, steps = STEPS) {
+  const ends = s => [Math.floor(lo / s + 1e-9), Math.ceil(hi / s - 1e-9)];
+  const step = steps.find(s => { const [a, b] = ends(s); return b - a <= fit; }) ?? steps.at(-1), [a, b] = ends(step);
+  return Array.from({ length: Math.max(1, b - a) + 1 }, (_, i) => +((a + i) * step).toFixed(6));
 }
 function line(pts) { let d = "", pen = false; for (const p of pts) { if (!p) { pen = false; continue; } d += `${pen ? "L" : "M"}${p[0].toFixed(1)} ${p[1].toFixed(1)}`; pen = true; } return d; }
 function barPath(x, w, yBase, yEnd) {
   const r = Math.min(4, w / 2, Math.abs(yBase - yEnd)), s = yEnd < yBase ? 1 : -1;
   return `M${x} ${yBase}V${yEnd + s * r}Q${x} ${yEnd} ${x + r} ${yEnd}H${x + w - r}Q${x + w} ${yEnd} ${x + w} ${yEnd + s * r}V${yBase}Z`;
 }
-/** spec: n, ticks[{i,t}], y[ticks], color, marks[], tip(i), label, dec */
+/** spec: n, ticks[{i,t}], y(fit) -> axis values for at most `fit` intervals, color, marks[], tip(i), label, dec, cold (below this value, tint the plot and draw the marks light blue) */
 function draw(el, spec) {
   CHARTS.set(el, spec);
   const W = el.clientWidth, H = el.clientHeight; if (!W || !H) return;
-  const L = spec.left ?? 44, R = 8, T = 9, B = 21, y0 = spec.y[0], y1 = spec.y.at(-1);
+  const L = spec.left ?? 44, R = 8, T = 9, B = 21, y = spec.y(Math.max(1, Math.min(10, Math.floor((H - T - B) / 16.5)))), y0 = y[0], y1 = y.at(-1);
   const band = (W - L - R) / spec.n, X = i => L + band * (i + .5), Y = v => T + (H - T - B) * (1 - (v - y0) / (y1 - y0));
   const bw = Math.min(24, Math.max(2, band - 2)), g = [];
-  for (const v of spec.y) g.push(`<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--${v === 0 || v === y0 ? "axis" : "grid"})"/>`,
-    `<text x="${L - 6}" y="${Y(v) + 5}" text-anchor="end">${spec.signed ? signed(v, 0) : +v.toFixed(2)}</text>`);
+  if (y0 < spec.cold) { const top = Y(Math.min(spec.cold, y1)); g.push(`<rect class="cold" x="${L}" y="${top}" width="${W - L - R}" height="${Y(y0) - top}" fill="var(--cool)" fill-opacity=".12"/>`); }
+  const paint = c => { // one hard-edged gradient over the plot's height, so lines and bars change color exactly at spec.cold
+    if (!(y0 < spec.cold)) return c;
+    const id = `${el.parentElement.id}-paint`, at = (Y(Math.min(spec.cold, y1)) - T) / (H - T - B);
+    if (!g.some(x => x.includes(`id="${id}"`))) g.push(`<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" x2="0" y1="${T}" y2="${H - B}"><stop offset="${at}" stop-color="${c}"/><stop offset="${at}" stop-color="var(--cold)"/></linearGradient>`);
+    return `url(#${id})`; };
+  for (const v of y) g.push(`<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--${v === 0 || v === y0 ? "axis" : "grid"})"/>`,
+    `<line class="ytick" x1="${L - 5}" x2="${L}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--ink2)"/>`,
+    `<text class="ylab" x="${L - 7}" y="${Y(v) + 5}" text-anchor="end">${spec.signed ? signed(v, 0) : +v.toFixed(2)}</text>`);
+  y.slice(1).forEach((v, i) => { const m = Y((v + y[i]) / 2); g.push(`<line class="ytick" x1="${L - 3}" x2="${L}" y1="${m}" y2="${m}" stroke="var(--ink2)"/>`); });
   for (const { i, t } of spec.ticks) {
     const w = t.length * 9, x = Math.min(W - w / 2 - 2, Math.max(L + w / 2 - 3, X(i)));
     g.push(`<text x="${x}" y="${H - 4}" text-anchor="middle">${esc(t)}</text>`);
@@ -387,9 +408,9 @@ function draw(el, spec) {
   for (const m of spec.marks) {
     const pts = v => v.map((a, i) => ok(a) ? [X(i), Y(a)] : null);
     if (m.type === "bar") m.v.forEach((v, i) => { if (ok(v) && v !== 0) g.push(`<path class="mark" fill="${m.colors ? m.colors[i] : m.color}" d="${barPath(X(i) - bw / 2, bw, Y(Math.max(y0, 0)), Y(v))}"/>`); });
-    if (m.type === "range") m.hi.forEach((v, i) => { if (ok(v) && ok(m.lo[i])) g.push(`<rect class="mark" x="${X(i) - bw / 2}" y="${Y(v)}" width="${bw}" height="${Math.max(2, Y(m.lo[i]) - Y(v))}" rx="${Math.min(4, bw / 2)}" fill="${m.colors ? m.colors[i] : m.color}"/>`); });
+    if (m.type === "range") m.hi.forEach((v, i) => { if (ok(v) && ok(m.lo[i])) g.push(`<rect class="mark" x="${X(i) - bw / 2}" y="${Y(v)}" width="${bw}" height="${Math.max(2, Y(m.lo[i]) - Y(v))}" rx="${Math.min(4, bw / 2)}" fill="${paint(m.color)}"/>`); });
     if (m.type === "line") {
-      g.push(`<path class="mark" d="${line(pts(m.v))}" fill="none" stroke="${m.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`);
+      g.push(`<path class="mark" d="${line(pts(m.v))}" fill="none" stroke="${paint(m.color)}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`);
       if (m.dots) pts(m.v).forEach(p => p && g.push(`<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="${m.color}" stroke="var(--surface)" stroke-width="1.5"/>`));
     }
     if (m.type === "normal") g.push(`<path d="${line(pts(m.v))}" fill="none" stroke="var(--ink2)" stroke-width="1.5" stroke-dasharray="6 4"/>`);
@@ -416,12 +437,12 @@ const ROWS = [
   ["hum", "Humidity", "%", "daily average"], ["wind", "Wind", "mph", "daily max"], ["aqi", "Pollution", "US AQI", "daily peak"] ];
 const COLS = [["day", "Today", "hour by hour"], ["week", "Next 7 days", "forecast"], ["month", "Last 30 days", "daily"], ["year", "Last 12 months", "by month"]];
 function buildShell() {
-  $("top").insertAdjacentHTML("beforeend", ROWS.map(([k, n]) => `<div class="tile card" id="now-${k}"><div><i class="sw" style="background:var(--${k})"></i>${n}</div><div class="val">–</div><div class="sub">Loading…</div></div>`).join(""));
+  $("top").insertAdjacentHTML("beforeend", ROWS.map(([k, n]) => `<div class="tile card" id="now-${k}"><div class="lbl"><span><i class="sw" style="background:var(--${k})"></i>${n}</span><span class="extra"></span></div><div class="val">–</div><div class="sub">Loading…</div></div>`).join(""));
   $("grid").innerHTML = "<div></div>" + COLS.map(([, t, s]) => `<h2>${t} <span>${s}</span></h2>`).join("") + ROWS.map(([k, n, u, d, norm]) =>
-    `<div class="rowhead"><b>${n}</b><div>${u}</div><div><i class="sw" style="background:var(--${k})"></i>${d}</div>${k === "temp" ? '<div><i class="sw" style="background:var(--cool)"></i>freeze day</div>' : ""}${norm ? '<div><i class="dash"></i>normal</div>' : ""}</div>`
+    `<div class="rowhead"><b>${n}</b><div>${u}</div><div><i class="sw" style="background:var(--${k})"></i>${d}</div>${k === "temp" ? '<div><i class="sw" style="background:var(--cold)"></i>below 32°</div>' : ""}${norm ? '<div><i class="dash"></i>normal</div>' : ""}</div>`
     + COLS.map(([c]) => `<div class="cell card" id="${k}-${c}" role="button" tabindex="0" title=""><div class="cap">&nbsp;</div><div class="plot"><div class="msg">Loading…</div></div></div>`).join("")).join("");
 }
-function tile(k, val, unit, sub) { const e = $("now-" + k); e.querySelector(".val").innerHTML = `${esc(val)} <small>${esc(unit)}</small>`; e.querySelector(".sub").textContent = sub; }
+function tile(k, val, unit, sub, extra = "") { const e = $("now-" + k); e.querySelector(".val").innerHTML = `${esc(val)} <small>${esc(unit)}</small>`; e.querySelector(".sub").textContent = sub; e.querySelector(".extra").textContent = extra; }
 
 const cellSpec = {};
 /** Draw one cell from source `src`, or show why it cannot be drawn. `make` returns {cap, cols, ...spec}. */
@@ -444,10 +465,13 @@ const col = (h, v, d, u) => ({ h, v, d, u });
 const lab = (h, v) => ({ h, v, s: true });
 const bar = (k, v) => ({ type: "bar", v, color: `var(--${k})` });
 const lineM = (k, v, dots) => ({ type: "line", v, color: `var(--${k})`, dots });
-const zeroTicks = (v, floor) => niceTicks(0, Math.max(floor, max(v) ?? 0), 2);
-const rangeTicks = a => niceTicks(min(a) ?? 0, max(a) ?? 100, 2);
-const aqiTicks = v => { const m = max(v) ?? 0; return m <= 100 ? [0, 50, 100] : m <= 200 ? [0, 100, 200] : [0, 150, Math.ceil(m / 150) * 150]; };
-const HUM = [0, 50, 100];
+const zeroTicks = (v, floor) => fit => axis(0, Math.max(floor, max(v) ?? 0), fit);
+const FIVES = STEPS.filter(s => s >= 5);
+const rangeTicks = a => fit => { const lo = min(a) ?? 0, hi = max(a) ?? 100, mid = (lo + hi) / 2; // at least 15 degrees, so a steady day still gets several labels
+  return axis(Math.min(lo, mid - 7.5), Math.max(hi, mid + 7.5), fit, FIVES); };
+const windTicks = v => fit => { const hi = Math.max(10, max(v) ?? 0); return axis(0, hi, fit, hi > 10 ? FIVES : [2, 5]); };
+const aqiTicks = v => fit => axis(0, Math.max(100, max(v) ?? 0), fit, [25, 50, 100, 200, 500]); // keeps the 50, 100 and 200 category limits on the axis where they fit
+const HUM = fit => axis(0, 100, fit, [25, 50, 100]);
 
 function renderGrid() {
   const hours = [...Array(24).keys()], hTicks = [0, 6, 12, 18, 23].map(i => ({ i, t: hShort(i) }));
@@ -464,11 +488,11 @@ function renderGrid() {
   // Today
   cell("temp-day", "forecast", ({ hourly: h }) => { const v = h.temperature_2m, freeze = isFreeze(min(v));
     return { cap: `High ${f(max(v), 0, "°")} · Low ${f(min(v), 0, "°")}${freeze ? " · freeze" : ""}`,
-      cols: [hL, col("Temperature", v, 0, "°F")], y: rangeTicks(freeze ? [...v, 32] : v), ticks: hTicks, marks: [...(freeze ? [{ type: "freeze" }] : []), lineM("temp", v), now(hourNow)] }; });
+      cols: [hL, col("Temperature", v, 0, "°F")], cold: 32, y: rangeTicks(freeze ? [...v, 32] : v), ticks: hTicks, marks: [...(freeze ? [{ type: "freeze" }] : []), lineM("temp", v), now(hourNow)] }; });
   cell("rain-day", "forecast", ({ hourly: h }) => ({ cap: `Total ${f(sum(h.precipitation), 2, " in")} · ${f(max(h.precipitation_probability), 0, "%")} chance`,
     cols: [hL, col("Rain", h.precipitation, 2, " in"), col("Chance", h.precipitation_probability, 0, "%")], y: zeroTicks(h.precipitation, .1), empty: max(h.precipitation) === 0 && "No rain expected", ticks: hTicks, marks: [bar("rain", h.precipitation), now(hourNow)] }));
   cell("wind-day", "forecast", ({ hourly: h }) => ({ cap: `Peak ${f(max(h.wind_speed_10m))} · gusts to ${f(max(h.wind_gusts_10m))} mph`,
-    cols: [hL, col("Wind", h.wind_speed_10m, 0, " mph"), col("Gusts", h.wind_gusts_10m, 0, " mph")], y: zeroTicks(h.wind_speed_10m, 10), ticks: hTicks, marks: [lineM("wind", h.wind_speed_10m), now(hourNow)] }));
+    cols: [hL, col("Wind", h.wind_speed_10m, 0, " mph"), col("Gusts", h.wind_gusts_10m, 0, " mph")], y: windTicks(h.wind_speed_10m), ticks: hTicks, marks: [lineM("wind", h.wind_speed_10m), now(hourNow)] }));
   cell("hum-day", "forecast", ({ hourly: h }) => ({ cap: `Between ${f(min(h.relative_humidity_2m))}% and ${f(max(h.relative_humidity_2m))}%`,
     cols: [hL, col("Humidity", h.relative_humidity_2m, 0, "%")], y: HUM, ticks: hTicks, marks: [lineM("hum", h.relative_humidity_2m), now(hourNow)] }));
   cell("aqi-day", "air", a => ({ cap: `Peak ${f(max(a.hourly))} · ${aqiCat(max(a.hourly))}`,
@@ -477,13 +501,13 @@ function renderGrid() {
   // Next 7 days
   cell("temp-week", "forecast", ({ daily: d }) => { const hi = d.temperature_2m_max, lo = d.temperature_2m_min, days = freezeDays(d.time, lo);
     const long = isStale("forecast") && days.split(", ").length > 2; // three names do not fit beside the stale badge
-    return { cap: days ? `Freeze: ${long ? `${lo.filter(isFreeze).length} days, in blue` : days}` : `Highs ${f(min(hi))}–${f(max(hi))}° · coldest ${f(min(lo))}°`,
-      cols: [weekL(d.time), col("High", hi, 0, "°F"), col("Low", lo, 0, "°F"), lab("Freeze", lo.map(v => !ok(v) ? "–" : isFreeze(v) ? "Yes" : "No"))], y: rangeTicks([...hi, ...lo]), ticks: weekT(d.time),
-      marks: [{ type: "range", lo, hi, colors: lo.map(v => `var(--${isFreeze(v) ? "cool" : "temp"})`) }] }; });
+    return { cap: days ? `Freeze: ${long ? `${lo.filter(isFreeze).length} days` : days}` : `Highs ${f(min(hi))}–${f(max(hi))}° · coldest ${f(min(lo))}°`,
+      cols: [weekL(d.time), col("High", hi, 0, "°F"), col("Low", lo, 0, "°F"), lab("Freeze", lo.map(v => !ok(v) ? "–" : isFreeze(v) ? "Yes" : "No"))], cold: 32, y: rangeTicks([...hi, ...lo]), ticks: weekT(d.time),
+      marks: [{ type: "range", lo, hi, color: "var(--temp)" }] }; });
   cell("rain-week", "forecast", ({ daily: d }) => ({ cap: `Total ${f(sum(d.precipitation_sum), 2, " in")} · ${f(max(d.precipitation_probability_max), 0, "%")} chance`,
     cols: [weekL(d.time), col("Rain", d.precipitation_sum, 2, " in"), col("Chance", d.precipitation_probability_max, 0, "%")], y: zeroTicks(d.precipitation_sum, .1), empty: max(d.precipitation_sum) === 0 && "No rain expected", ticks: weekT(d.time), marks: [bar("rain", d.precipitation_sum)] }));
   cell("wind-week", "forecast", ({ daily: d }) => ({ cap: `Peak ${f(max(d.wind_speed_10m_max))} · gusts to ${f(max(d.wind_gusts_10m_max))} mph`,
-    cols: [weekL(d.time), col("Max wind", d.wind_speed_10m_max, 0, " mph"), col("Max gust", d.wind_gusts_10m_max, 0, " mph")], y: zeroTicks(d.wind_speed_10m_max, 10), ticks: weekT(d.time), marks: [bar("wind", d.wind_speed_10m_max)] }));
+    cols: [weekL(d.time), col("Max wind", d.wind_speed_10m_max, 0, " mph"), col("Max gust", d.wind_gusts_10m_max, 0, " mph")], y: windTicks(d.wind_speed_10m_max), ticks: weekT(d.time), marks: [bar("wind", d.wind_speed_10m_max)] }));
   cell("hum-week", "forecast", ({ daily: d }) => ({ cap: `Average ${f(mean(d.relative_humidity_2m_mean), 0, "%")}`,
     cols: [weekL(d.time), col("Average humidity", d.relative_humidity_2m_mean, 0, "%")], y: HUM, ticks: weekT(d.time), marks: [lineM("hum", d.relative_humidity_2m_mean, true)] }));
   cell("aqi-week", "air", a => ({ cap: `Worst ${f(max(a.peak))} · ${aqiCat(max(a.peak))}`, na: true,
@@ -493,12 +517,12 @@ function renderGrid() {
   const dl = d => lab("Day", d.map(dShort));
   cell("temp-month", "station", ({ d, v: [hi, lo, , nh, nl] }) => { const diff = mean(hi.map((h, i) => ok(h) && ok(lo[i]) && ok(nh[i]) ? (h + lo[i] - nh[i] - nl[i]) / 2 : null));
     return { cap: ok(diff) ? `${f(Math.abs(diff), 1)}° ${diff < 0 ? "cooler" : "warmer"} than normal` : "Compared with normal: –",
-      cols: [dl(d), col("High", hi, 0, "°F"), col("Low", lo, 0, "°F"), col("Normal high", nh, 0, "°F"), col("Normal low", nl, 0, "°F")], y: rangeTicks([...hi, ...lo, ...nh, ...nl]), ticks: monT(d),
+      cols: [dl(d), col("High", hi, 0, "°F"), col("Low", lo, 0, "°F"), col("Normal high", nh, 0, "°F"), col("Normal low", nl, 0, "°F")], cold: 32, y: rangeTicks([...hi, ...lo, ...nh, ...nl]), ticks: monT(d),
       marks: [{ type: "range", lo, hi, color: "var(--temp)" }, { type: "normal", v: nh }, { type: "normal", v: nl }] }; });
   cell("rain-month", "station", ({ d, v: [, , p, , , np] }) => ({ cap: `Total ${f(sum(p), 2)} in · normal ${f(sum(np.filter((_, i) => ok(p[i]))), 2)} in`,
     cols: [dl(d), col("Rain", p, 2, " in"), col("Normal", np, 2, " in")], y: zeroTicks(p, .5), empty: max(p) === 0 && "No rain recorded", ticks: monT(d), marks: [bar("rain", p), { type: "normal", v: np }] }));
   cell("wind-month", "history", h => { const [d, v] = last30(h.d, h.wind); return { cap: `Windiest ${f(max(v))} mph · average ${f(mean(v))}`,
-    cols: [dl(d), col("Max wind", v, 0, " mph")], y: zeroTicks(v, 10), ticks: monT(d), marks: [bar("wind", v)] }; });
+    cols: [dl(d), col("Max wind", v, 0, " mph")], y: windTicks(v), ticks: monT(d), marks: [bar("wind", v)] }; });
   cell("hum-month", "history", h => { const [d, v] = last30(h.d, h.hum); return { cap: `Average ${f(mean(v), 0, "%")} · range ${f(min(v))}–${f(max(v))}%`,
     cols: [dl(d), col("Average humidity", v, 0, "%")], y: HUM, ticks: monT(d), marks: [lineM("hum", v)] }; });
   cell("aqi-month", "airHistory", h => { const [d, v] = last30(h.d, h.v); return { cap: `Worst ${f(max(v))} · ${v.filter(x => x > 100).length} days above 100`,
@@ -509,13 +533,13 @@ function renderGrid() {
   const N = S.normals.data;
   cell("temp-year", "climate", c => { const hi = pick(c, 0), lo = pick(c, 1), nh = pick(N, 0), nl = pick(N, 1), diff = mean(hi.map((h, i) => ok(h) && ok(nh[i]) && ok(lo[i]) ? (h + lo[i] - nh[i] - nl[i]) / 2 : null));
     return { cap: ok(diff) ? `${f(Math.abs(diff), 1)}° ${diff < 0 ? "cooler" : "warmer"} than normal` : "Normals unavailable",
-      cols: [yrL(months), col("Avg high", hi, 1, "°F"), col("Avg low", lo, 1, "°F"), col("Normal high", nh, 1, "°F"), col("Normal low", nl, 1, "°F")], y: rangeTicks([...hi, ...lo, ...nh, ...nl]), ticks: yrT(months),
+      cols: [yrL(months), col("Avg high", hi, 1, "°F"), col("Avg low", lo, 1, "°F"), col("Normal high", nh, 1, "°F"), col("Normal low", nl, 1, "°F")], cold: 32, y: rangeTicks([...hi, ...lo, ...nh, ...nl]), ticks: yrT(months),
       marks: [{ type: "range", lo, hi, color: "var(--temp)" }, { type: "normal", v: nh }, { type: "normal", v: nl }] }; });
   cell("rain-year", "climate", c => { const p = pick(c, 2), n = pick(N, 2); return { cap: `Total ${f(sum(p), 1)} in` + (vals(n).length ? ` · normal ${f(sum(n.filter((_, i) => ok(p[i]))), 1)} in` : ""),
     cols: [yrL(months), col("Rain total", p, 2, " in"), col("Normal", n, 2, " in")], y: zeroTicks([...p, ...n], 1), ticks: yrT(months), marks: [bar("rain", p), { type: "normal", v: n }] }; });
   const yearly = (k, src, dk, vk, name, u, ticks, cap, mark) => cell(`${k}-year`, src, h => { const v = byMonth(h[dk], h[vk], months, mean); return { cap: cap(v), cols: [yrL(months), col(name, v, 0, u)], y: ticks(v), ticks: yrT(months), marks: [mark(v)] }; });
   const peakMonth = v => MON[+months[v.indexOf(max(v))]?.slice(5) - 1];
-  yearly("wind", "history", "d", "wind", "Average daily max", " mph", v => zeroTicks(v, 10), v => `Windiest month: ${peakMonth(v)}, ${f(max(v))} mph`, v => bar("wind", v));
+  yearly("wind", "history", "d", "wind", "Average daily max", " mph", windTicks, v => `Windiest month: ${peakMonth(v)}, ${f(max(v))} mph`, v => bar("wind", v));
   yearly("hum", "history", "d", "hum", "Average humidity", "%", () => HUM, v => `Most humid month: ${peakMonth(v)}, ${f(max(v))}%`, v => lineM("hum", v, true));
   yearly("aqi", "airHistory", "d", "v", "Average daily peak AQI", "", aqiTicks, v => `Worst month: ${peakMonth(v)}, average ${f(max(v))}`, v => bar("aqi", v));
 }
@@ -523,11 +547,21 @@ function renderGrid() {
 function renderSky(d) {
   const now = Date.now(), [dawn, dusk] = sunTimes(d, CIVIL), [rise, set] = sunTimes(d, SUNRISE), start = dayStart(d), len = dayStart(addDays(d, 1)) - start;
   const pct = t => `${((t - start) / len * 100).toFixed(2)}%`, mins = Math.round((set - rise) / 60e3), at = t => clock(t + 30e3), item = (n, v) => `<span class="nb"><span class="muted">${n}</span> ${v}</span>`;
-  const night = "var(--axis)", day = "var(--glow)", twilight = `color-mix(in srgb, ${day} 45%, ${night})`;
+  const night = "var(--night)", day = "var(--glow)", twilight = "var(--twilight)";
   const bands = [[night, start, dawn], [twilight, dawn, rise], [day, rise, set], [twilight, set, dusk], [night, dusk, start + len]];
-  $("sky-sun").title = "First and last light are civil twilight: the sun is 6° below the horizon.\nBar: midnight to midnight, showing night, twilight and day. The marker is now.";
+  // Count noon back from the end of the day: clocks change before noon, so those days have 11 or 13 hours before it.
+  const noon = start + len - 12 * HOUR, hours = Array.from({ length: len / HOUR - 1 }, (_, i) => start + (i + 1) * HOUR);
+  const ticks = hours.map(t => `<b class="${t > dawn && t < dusk ? "lit" : ""}${t === noon ? " noon" : ""}" style="left:${pct(t)}"></b>`).join("");
+  const labels = `<span>${hShort(0)}</span><span class="lit" style="left:${pct(noon)}">${hShort(12)}</span><span>${hShort(0)}</span>`;
+  $("sky-sun").title = "First and last light are civil twilight: the sun is 6° below the horizon.\nBar: midnight to midnight, showing night (navy), twilight (orange) and day (yellow), with a tick every hour. The marker is now.";
   $("sky-sun").innerHTML = `<div>${[item("First light", at(dawn)), item("Sunrise", at(rise)), item("Sunset", at(set)), item("Last light", at(dusk)), item("Daylight", `${Math.floor(mins / 60)}h ${mins % 60}m`)].join(" · ")}</div>`
-    + `<div id="sky-bar" style="background:linear-gradient(90deg,${bands.map(([c, a, b]) => `${c} ${pct(a)} ${pct(b)}`).join(",")})"><i style="left:${pct(now)}"></i></div>`;
+    + `<div id="sky-bar" style="background:linear-gradient(90deg,${bands.map(([c, a, b]) => `${c} ${pct(a)} ${pct(b)}`).join(",")})">${ticks}${labels}<i style="left:${pct(now)}"></i></div>`;
+  // Slide a label sideways, the shorter way that stays on the bar, when the marker would cover it.
+  const box = e => e.getBoundingClientRect(), bar = box($("sky-bar")), mark = box($("sky-bar").querySelector("i"));
+  for (const e of $("sky-bar").querySelectorAll("span")) {
+    const b = box(e), left = b.right - mark.left + 3, right = mark.right + 3 - b.left;
+    if (left > 0 && right > 0) e.style.translate = `${b.left - left < bar.left || (right < left && b.right + right <= bar.right) ? right : -left}px`;
+  }
   const m = moonAt(now), ev = moonEvents(d), c = cosd(m.angle);
   const times = ev.map(e => item(e.up ? "Rises" : "Sets", at(e.t)));
   if (!ev.some(e => e.up)) times.push("No moonrise today");
@@ -538,24 +572,35 @@ function renderSky(d) {
     + `<div><div><b>${phaseName(d, now)}</b>, ${f(m.lit * 100, 0, "%")} lit</div><div>${[...times, ...next].join(" · ")}</div></div>`;
 }
 
+/** Tomorrow and, if there is `room` on the header line, the next day with measurable rain. */
+function aheadHtml(d, tomorrow, room) {
+  const i = d.time.indexOf(tomorrow); if (i < 0) return "";
+  const wet = d.precipitation_sum.findIndex((v, j) => j >= i && ok(v) && +v.toFixed(2) > 0);
+  const out = [`<span class="muted">Tomorrow</span> ${f(d.temperature_2m_min[i])}–${f(d.temperature_2m_max[i], 0, "°")}, ${f(d.precipitation_probability_max[i], 0, "%")} rain`];
+  if (room) out.push(wet < 0 ? "No rain in 7-day forecast" : `<span class="muted">Next rain</span> ${wday(d.time[wet])}, ${f(d.precipitation_sum[wet], 2, " in")}`);
+  return out.map(x => `<span class="nb">${x}</span>`).join(" · ");
+}
+
 function renderTop() {
   const t = today(), m = +t.slice(5, 7), F = S.forecast.data, A = S.air.data;
   const season = m === 12 || m <= 2 ? "Winter" : m <= 5 ? "Spring" : m <= 8 ? "Summer" : "Fall";
   $("season").textContent = `${wday(t)} ${dShort(t)} · ${season}`;
   renderSky(t);
   const stale = isStale("forecast");
-  $("updated").innerHTML = S.forecast.t ? `${stale ? '<span class="badge">⚠ stale</span>' : ""}Updated ${clock(S.forecast.t)}${stale ? "" : ", refreshes hourly"}` : S.forecast.fails ? "Forecast unavailable, will retry" : "Loading…";
-  if (F) { const n = F.now, d = F.daily;
-    tile("temp", f(n.temperature_2m, 0, "°"), `feels ${f(n.apparent_temperature, 0, "°")}`, WMO(n.weather_code));
-    tile("rain", f(d.precipitation_sum[0], 2), "in today", `${f(d.precipitation_probability_max[0], 0, "%")} chance of rain`);
+  $("updated").innerHTML = S.forecast.t ? `${stale ? '<span class="badge">⚠ stale</span>' : ""}Updated ${clock(S.forecast.t)}` : S.forecast.fails ? "Forecast unavailable, will retry" : "Loading…";
+  $("updated").title = "Refreshes hourly";
+  if (F) { const n = F.now, d = F.daily, i = d.time.indexOf(t); // cached data can start before today
+    tile("temp", f(n.temperature_2m, 0, "°"), `feels ${f(n.apparent_temperature, 0, "°")}`, WMO(n.weather_code), i < 0 ? "" : `H ${f(d.temperature_2m_max[i], 0, "°")} · L ${f(d.temperature_2m_min[i], 0, "°")}`);
+    tile("rain", f(d.precipitation_sum[0], 2), "in today", `${f(d.precipitation_probability_max[0], 0, "%")} chance of rain`, `7 days: ${f(sum(d.precipitation_sum), 2, " in")}`);
     tile("wind", f(n.wind_speed_10m), "mph from " + compass(n.wind_direction_10m), `Gusts ${f(n.wind_gusts_10m, 0, " mph")}`);
     tile("hum", f(n.relative_humidity_2m), "%", `Dew point ${f(n.dew_point_2m, 0, "°")}`);
   } else if (S.forecast.fails) ["temp", "rain", "wind", "hum"].forEach(k => tile(k, "–", "", "Unavailable"));
-  if (A) { tile("aqi", f(A.now.us_aqi), `PM2.5 ${f(A.now.pm2_5)}`, aqiCat(A.now.us_aqi)); $("now-aqi").title = `US AQI ${f(A.now.us_aqi)}\nPM2.5 ${f(A.now.pm2_5, 1)} µg/m³\nOzone ${f(A.now.ozone)} µg/m³\nModeled, not a monitor reading`; } else if (S.air.fails) tile("aqi", "–", "", "Unavailable");
+  if (A) { tile("aqi", f(A.now.us_aqi), `PM2.5 ${f(A.now.pm2_5)}`, aqiCat(A.now.us_aqi), `Ozone ${f(A.now.ozone)}`); $("now-aqi").title = `US AQI ${f(A.now.us_aqi)}\nPM2.5 ${f(A.now.pm2_5, 1)} µg/m³\nOzone ${f(A.now.ozone)} µg/m³\nModeled, not a monitor reading`; } else if (S.air.fails) tile("aqi", "–", "", "Unavailable");
   const a = $("alerts"), D = S.alerts.data, good = D && !isStale("alerts"), names = good ? [...new Set(D.map(x => x.event))] : [];
   a.className = good && D.length ? "on" : "muted";
   a.textContent = !good ? (S.alerts.fails ? "Alerts unavailable: check weather.gov" : "Checking alerts…") : names.length ? `⚠ ${names[0]}${names.length > 1 ? ` +${names.length - 1}` : ""}` : "No active NWS alerts";
   a.title = good ? D.map(x => x.headline || x.event).join("\n") : "";
+  $("ahead").innerHTML = F ? aheadHtml(F.daily, addDays(t, 1), good && !D.length && !stale) : "";
   const groups = new Map();
   for (const k of Object.keys(SRC)) { if (SRC[k].when || !(S[k].t || S[k].fails)) continue;
     const at = !S[k].t ? "not available" : (Date.now() - S[k].t > 12 * HOUR ? dShort(dateOf(S[k].t)) + " " : "") + clock(S[k].t);
@@ -605,7 +650,7 @@ function renderEnso() {
   $("enso-local").innerHTML = odds("cpcRain", "Rain", ["Leans wetter", "Leans drier", "Equal chances", ["cool", "temp", "mid"]]) + odds("cpcTemp", "Temp", ["Leans warmer", "Leans cooler", "Equal chances", ["warm", "cool", "mid"]]);
 
   const n = S.nino.data, o = S.cpcOutlook.data, recent = n ? n.slice(-24) : [];
-  const all = [...recent.map(r => r[2]), ...(o ? [...o.hi, ...o.lo] : []), -1, 1], y = niceTicks(min(all), max(all), 4); // shared scale
+  const all = [...recent.map(r => r[2]), ...(o ? [...o.hi, ...o.lo] : []), -1, 1], y = fit => axis(min(all), max(all), fit, [1, 2, 5]); // shared scale
   if (n) draw($("enso-history"), { n: 24, y, signed: true, left: 30, ticks: [0, 12, 23].map(i => ({ i, t: `${MON[recent[i][1] - 1]} ’${String(recent[i][0]).slice(2)}` })), label: "Niño 3.4 sea surface temperature anomaly, last 24 months",
     marks: [{ type: "bar", v: recent.map(r => r[2]), colors: recent.map(r => `var(--${{ nino: "warm", nina: "cool", neutral: "mid" }[phaseOf(r[2])]})`) }],
     tip: i => `<b>${MON[recent[i][1] - 1]} ${recent[i][0]}</b><br>${signed(recent[i][2])} °C from 1991–2020` }); else plotMsg("enso-history", "nino");

@@ -12,7 +12,7 @@ ENSO = ["enso-status", "enso-quote", "enso-history", "enso-outlook", "enso-local
 HOURLY = ["air", "alerts", "forecast"]
 DAILY = ["airHistory", "climate", "cpcOutlook", "cpcRain", "cpcSeason", "cpcTemp", "history", "nino", "normals", "station"]
 SKY = ["sky-sun", "sky-moon"]
-BLOCKS = ["place", "alerts", *SKY, "sources", "fresh", *[f"now-{m}" for m in METRICS], *CELLS, *ENSO]
+BLOCKS = ["place", "alerts", "ahead", *SKY, "sources", "fresh", *[f"now-{m}" for m in METRICS], *CELLS, *ENSO]
 
 # Every visible text run: its size, and whether it is cut off by the window or a clipping ancestor.
 TEXT_AUDIT = """() => {
@@ -48,7 +48,7 @@ OVERLAPS = """() => {
 
 def assert_separate(page):
     """No two content blocks may overlap."""
-    blocks = [*CELLS, *[f"now-{m}" for m in METRICS], *SKY, *ENSO, "enso-fx-title", "sources", "fresh"]
+    blocks = ["place", *CELLS, *[f"now-{m}" for m in METRICS], *SKY, *ENSO, "enso-fx-title", "sources", "fresh"]
     boxes = {f"#{b}": page.locator(f"#{b}").bounding_box() for b in blocks}
     boxes.update({f"h3 {i}": h.bounding_box() for i, h in enumerate(page.locator("#enso h3").all())})
     items = list(boxes.items())
@@ -67,6 +67,7 @@ def assert_layout(dash, height):
         assert item.is_visible(), block
         b = item.bounding_box()
         assert b["x"] >= 0 and b["y"] >= 0 and b["x"] + b["width"] <= 1920 and b["y"] + b["height"] <= height, block
+    assert page.locator("#place").bounding_box()["height"] < 40, "header wrapped"
     assert_separate(page)
     spills = page.eval_on_selector_all("#place, .tile, .cap, #sky, #sky > div", "els => els.filter(e => e.scrollHeight > e.clientHeight + 1 || e.scrollWidth > e.clientWidth + 1).map(e => e.innerText)")
     assert spills == []
@@ -114,6 +115,38 @@ def test_current_values(dashboard):
     assert len(sizes) == 5 and min(sizes) >= 28
     for metric, expected in {"temp": "54°", "rain": "0.00 in today", "wind": "5 mph from S", "hum": "45 %", "aqi": "43 PM2.5 17"}.items():
         assert expected in dashboard.text(f"#now-{metric}")
+
+
+def test_tile_extras(dashboard):
+    dashboard.open()
+    for metric, expected in {"temp": "H 66° · L 38°", "rain": "7 days: 0.14 in", "wind": "", "hum": "", "aqi": f"Ozone {load('air')['current']['ozone']:.0f}"}.items():
+        assert dashboard.text(f"#now-{metric} .extra") == expected
+
+
+def test_header_looks_ahead(dashboard):
+    dashboard.open()
+    assert dashboard.text("#ahead") == "Tomorrow 47–64°, 6% rain · Next rain Sun, 0.04 in"
+
+
+def test_header_when_no_rain_is_forecast(dashboard):
+    forecast = load("forecast")
+    forecast["daily"]["precipitation_sum"] = [0.5, 0.004, 0, None, 0, 0, 0]  # today's rain is not "next"
+    dashboard.overrides["forecast"] = json.dumps(forecast)
+    assert dashboard.open().text("#ahead").endswith("No rain in 7-day forecast")
+    assert_layout(dashboard, 1080)
+
+
+def test_header_uses_dates_after_midnight(dashboard):
+    """Data fetched on Saturday and still shown on Sunday must describe Monday as tomorrow."""
+    dashboard.open()
+    dashboard.overrides["forecast"] = 500
+    dashboard.page.clock.fast_forward("04:00:00")
+    dashboard.settle()
+    daily = load("forecast")["daily"]
+    assert dashboard.text("#season").startswith("Sun Dec 20")
+    assert dashboard.text("#ahead").startswith(f"Tomorrow {daily['temperature_2m_min'][2]:.0f}–{daily['temperature_2m_max'][2]:.0f}°")
+    assert dashboard.text("#now-temp .extra") == f"H {daily['temperature_2m_max'][1]:.0f}° · L {daily['temperature_2m_min'][1]:.0f}°"
+    assert_layout(dashboard, 1080)
 
 
 def test_sun_and_moon_strip(dashboard):
@@ -178,6 +211,41 @@ def test_daylight_saving_days(dashboard):
     assert [page.evaluate(hours, d) for d in ["2027-03-14", "2026-11-01", "2026-12-19"]] == [23, 25, 24]
 
 
+@pytest.mark.parametrize("date, hours", [("2026-12-19", 24), ("2027-03-14", 23), ("2026-11-01", 25)])
+def test_sun_bar_marks_every_hour(dashboard, date, hours):
+    ticks, noon = dashboard.open().page.evaluate("""d => {
+      renderSky(d);
+      const at = e => Math.round(dayStart(d) / 60e3 + parseFloat(e.style.left) / 100 * (dayStart(addDays(d, 1)) - dayStart(d)) / 60e3) * 60e3;
+      return [[...document.querySelectorAll('#sky-bar b')].map(e => clock(at(e))), clock(at(document.querySelector('#sky-bar span.lit')))];
+    }""", date)
+    # Midnight is the bar's two ends, so it needs no tick.
+    assert len(ticks) == hours - 1 and all(":00 " in t for t in ticks), ticks
+    assert noon == "12:00 PM" and ticks.count(noon) == 1
+
+
+@pytest.mark.parametrize("width, height", [(1920, 1080), (390, 844)])
+def test_sun_bar_labels_do_not_overlap(make_dashboard, width, height):
+    labels = make_dashboard(width, height).open().page.locator("#sky-bar span")
+    assert labels.all_inner_texts() == ["12a", "12p", "12a"]
+    a, b, c = [e.bounding_box() for e in labels.all()]
+    assert a["x"] + a["width"] < b["x"] and b["x"] + b["width"] < c["x"]
+
+
+@pytest.mark.parametrize("width, height", [(1920, 1080), (390, 844)])
+def test_now_marker_never_covers_a_sun_bar_label(make_dashboard, width, height):
+    covered = make_dashboard(width, height).open().page.evaluate("""() => {
+      const real = Date.now, d = today(), bad = [], box = e => e.getBoundingClientRect();
+      for (let m = 0; m < 1440; m += 5) {
+        Date.now = () => dayStart(d) + m * 60e3; renderSky(d);
+        const bar = box(document.getElementById('sky-bar')), i = box(document.querySelector('#sky-bar i'));
+        for (const e of document.querySelectorAll('#sky-bar span')) { const b = box(e);
+          if ((b.right > i.left && b.left < i.right) || b.left < bar.left || b.right > bar.right) bad.push([m, e.textContent]); }
+      }
+      Date.now = real; return bad;
+    }""")
+    assert covered == []
+
+
 def test_sun_and_moon_need_no_api(dashboard):
     dashboard.overrides.update({name: 503 for name in [*HOURLY, *DAILY, "cpcMonth"]})
     dashboard.open()
@@ -192,6 +260,34 @@ def test_every_chart_has_plotted_marks(dashboard, cell):
     dashboard.open()
     boxes = dashboard.page.eval_on_selector_all(f"#{cell} .mark", "els => els.map(e => { const b = e.getBoundingClientRect(); return b.width * b.height; })")
     assert boxes and max(boxes) > 20
+
+
+@pytest.mark.parametrize("height", [1080, 940])
+def test_y_axes_are_detailed(make_dashboard, height):
+    axes = make_dashboard(height=height).open().page.evaluate("""() => Object.fromEntries([...document.querySelectorAll('.plot svg')]
+      .filter(s => s.querySelector('.ylab')).map(s => [s.parentElement.id || s.closest('.cell').id,
+        { labels: [...s.querySelectorAll('.ylab')].map(e => +e.textContent), ticks: s.querySelectorAll('.ytick').length }]))""")
+    assert set(axes) == {*CELLS, "enso-history", "enso-outlook"}
+    for name, axis in axes.items():
+        labels = axis["labels"]
+        steps = [b - a for a, b in zip(labels, labels[1:])]
+        # On short screens, axes of 0 to 0.1 inch and 0 to 10 mph only have room for a label in the middle.
+        assert len(labels) >= (3 if height == 940 and name in ("rain-day", "rain-week", "wind-day") else 4), (name, labels)
+        if name.startswith("temp") or (name.startswith("wind") and labels[-1] > 10):
+            assert all(v % 5 == 0 for v in labels), (name, labels)
+        assert steps[0] > 0 and all(s == pytest.approx(steps[0]) for s in steps), (name, labels)
+        assert axis["ticks"] == 2 * len(labels) - 1, name  # one per label and one halfway between
+    assert axes["enso-history"]["labels"] == axes["enso-outlook"]["labels"]
+
+
+def test_temperature_labels_are_multiples_of_five(dashboard):
+    dashboard.open()
+    bad = dashboard.page.evaluate("""() => { const bad = [];
+      for (let lo = -5; lo < 110; lo++) for (let span = 0; span < 90; span++) for (const fit of [3, 4, 5, 7, 10]) {
+        const y = rangeTicks([lo, lo + span])(fit);
+        if (y.some(v => v % 5) || y.length < 3 || y.length > fit + 1 || y[0] > lo || y.at(-1) < lo + span) bad.push([lo, span, fit, y]);
+      } return bad.slice(0, 5); }""")
+    assert bad == []
 
 
 def test_station_summary_matches_source_data(dashboard):
@@ -356,8 +452,15 @@ def freeze_forecast(lows, hours=None):
     return json.dumps(forecast)
 
 
-def week_colors(dash):
-    return dash.page.eval_on_selector_all("#temp-week .mark", "els => els.map(e => e.getAttribute('fill').slice(6, -1))")
+def week_blue(dash):
+    """For each bar in the 7-day chart, whether it reaches the light blue part below 32."""
+    return dash.page.evaluate("""() => {
+      const svg = document.querySelector('#temp-week svg'), g = svg.querySelector('linearGradient'), n = (e, a) => +e.getAttribute(a);
+      const [above, below] = g.querySelectorAll('stop'), top = n(g, 'y1') + n(above, 'offset') * (n(g, 'y2') - n(g, 'y1'));
+      if (above.getAttribute('stop-color') !== 'var(--temp)' || below.getAttribute('stop-color') !== 'var(--cold)' || n(above, 'offset') !== n(below, 'offset')) return 'wrong colors';
+      if (Math.abs(top - n(svg.querySelector('.cold'), 'y')) > .01) return 'wrong height';
+      return [...svg.querySelectorAll('.mark')].map(e => e.getAttribute('fill') === `url(#${g.id})` && n(e, 'y') + n(e, 'height') > top + .01);
+    }""")
 
 
 @pytest.mark.parametrize("height", [1080, 940])
@@ -368,7 +471,7 @@ def test_freeze_days_are_marked(make_dashboard, artifacts, height):
     page = dash.open().page
     page.screenshot(path=artifacts / f"freeze-{height}.png")
     assert dash.text("#temp-week .cap") == "Freeze: today, Mon–Tue, Thu"
-    assert week_colors(dash) == ["cool", "temp", "cool", "cool", "temp", "cool", "temp"]
+    assert week_blue(dash) == [True, False, True, False, False, True, False]
     assert dash.text("#temp-day .cap") == "High 45° · Low 28° · freeze"
     assert page.locator(".freeze").count() == page.locator("#temp-day .freeze").count() == 1
     assert_layout(dash, height)
@@ -388,8 +491,8 @@ def test_freeze_all_week(dashboard):
 
 
 @pytest.mark.parametrize("lows, fresh, stale", [
-    ([30, 40, 30, 30, 40, 30, 30], "today, Mon–Tue, Thu–Fri", "5 days, in blue"),
-    ([30, 40, 30, 40, 30, 40, 30], "today, Mon, Wed, Fri", "4 days, in blue"),
+    ([30, 40, 30, 30, 40, 30, 30], "today, Mon–Tue, Thu–Fri", "5 days"),
+    ([30, 40, 30, 40, 30, 40, 30], "today, Mon, Wed, Fri", "4 days"),
     ([30, 30, 40, 30, 30, 30, 40], "today–Sun, Tue–Thu", "today–Sun, Tue–Thu"),
 ])
 def test_long_freeze_captions_fit(dashboard, lows, fresh, stale):
@@ -410,13 +513,42 @@ def test_no_freeze_shown_without_one(dashboard):
     dashboard.open()
     assert dashboard.text("#temp-week .cap") == "Highs 59–74° · coldest 37°"
     assert dashboard.text("#temp-day .cap") == "High 66° · Low 38°"
-    assert set(week_colors(dashboard)) == {"temp"}
+    assert not any(week_blue(dashboard)) and len(week_blue(dashboard)) == 6
     assert dashboard.page.locator(".freeze").count() == 0
+
+
+def test_below_freezing_is_tinted(dashboard):
+    dashboard.open()
+    page = dashboard.page
+    for chart in ("day", "week", "month", "year"):
+        assert page.locator(f"#temp-{chart} .cold").count() == 1
+    assert page.locator(".cold").count() == 4
+
+
+def test_freezing_tint_starts_at_32_and_stays_in_the_plot(dashboard):
+    forecast = json.loads(freeze_forecast([20.0] * 7, [20 + i % 8 for i in range(24)]))
+    forecast["daily"]["temperature_2m_max"] = [28.0] * 7  # the whole week's scale is below 32
+    dashboard.overrides["forecast"] = json.dumps(forecast)
+    page = dashboard.open().page
+    assert page.locator("#temp-day .cold").get_attribute("y") == page.locator("#temp-day .freeze").get_attribute("y1")
+    tint, plot = (page.locator(f"#temp-week {s}").bounding_box() for s in (".cold", ".plot"))
+    assert tint["height"] > 0
+    assert plot["y"] <= tint["y"] and tint["y"] + tint["height"] <= plot["y"] + plot["height"]
+
+
+def test_no_freezing_tint_in_warm_weather(dashboard):
+    forecast = json.loads(freeze_forecast([75.0] * 7, [75 + i % 20 for i in range(24)]))
+    forecast["daily"]["temperature_2m_max"] = [95.0] * 7
+    dashboard.overrides["forecast"] = json.dumps(forecast)
+    dashboard.open()
+    assert dashboard.page.locator("#temp-day .cold, #temp-week .cold").count() == 0
+    assert dashboard.page.locator("#temp-day .mark").get_attribute("stroke") == "var(--temp)"
 
 
 def test_failed_alerts_do_not_claim_all_clear(dashboard):
     dashboard.overrides["alerts"] = 500
     assert "unavailable" in dashboard.open().text("#alerts")
+    assert_layout(dashboard, 1080)
 
 
 def test_one_failed_source_leaves_the_rest_working_and_backs_off(dashboard):

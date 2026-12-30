@@ -26,11 +26,13 @@ python3 serve.py --port 0    # pick a free port
 | Last 12 months | The last 12 complete months |
 
 - Dashed lines are 1991–2020 normals (temperature and rain only).
-- Blue bars in the 7-day Temperature chart are predicted freeze days, named in the caption (or counted, if the list is too long to fit beside a "⚠ stale" badge): the low, rounded, is 32°F or below. Today counts from midnight to midnight, so a freeze earlier this morning is included. When today has one, its hourly chart shows a blue line at 32°.
-- The strip under the top tiles shows today's sun and moon. First and last light are civil twilight, when the sun is 6° below the horizon. The bar runs midnight to midnight: gray is night, dull yellow twilight, bright yellow day.
+- In every Temperature chart, the part of a line or bar below 32°F is light blue instead of orange.
+- Predicted freeze days are named in the 7-day Temperature chart's caption (or counted, if the list is too long to fit beside a "⚠ stale" badge): the low, rounded, is 32°F or below, so a low of 32.4° counts but has no blue part. Today counts from midnight to midnight, so a freeze earlier this morning is included. When today has one, its hourly chart shows a blue line at 32°. In every Temperature chart whose scale goes below 32°F, that part has a light blue tint, whether or not a freeze is expected.
+- The strip under the top tiles shows today's sun and moon. First and last light are civil twilight, when the sun is 6° below the horizon. The bar runs midnight to midnight: navy is night, orange twilight, yellow day. It has a tick every hour and labels at midnight (12a) and noon (12p). The white marker is now.
 - Hover over a chart for values. Click it, or press Enter, for a table.
 - With several alerts, the most severe is shown with a count, such as "+2". Hover for the full list.
-- Hover over the Pollution tile for PM2.5 and ozone.
+- The top line ends with tomorrow's forecast and the next day with at least 0.01 in of rain. The rain part is hidden while an alert is active, alerts are unavailable or the forecast is stale, to leave room.
+- The tiles also show today's high and low, the 7-day rain total and ozone. Hover over the Pollution tile for units.
 - "⚠ stale" means the source is failing and older data is shown.
 - The layout targets a 1920×1080 screen without scrolling. Narrower windows stack and scroll.
 - Light or dark follows the system setting.
