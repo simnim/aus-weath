@@ -1,5 +1,7 @@
 # Austin 78745 weather, climate and season dashboard
 
+https://simnim.github.io/aus-weath/
+
 One web page showing temperature, rain, wind, humidity and pollution for Austin, TX 78745 by day, week, month and year. It always shows the current El Niño / La Niña status and what it tends to mean here. Data refreshes hourly.
 
 ## Run it
